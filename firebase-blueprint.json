@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "Game": {
+      "title": "Game",
+      "description": "Represents a 9-inning (or extra-inning) baseball game with away and home lineups, live inning/outs/base state, and per-inning scores.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the scorekeeper who owns this game.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Human-readable game title or matchup label.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status of the game.",
+          "enum": ["in_progress", "completed"]
+        },
+        "awayTeamName": {
+          "type": "string",
+          "description": "Away team display name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "homeTeamName": {
+          "type": "string",
+          "description": "Home team display name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "awayLineup": {
+          "type": "array",
+          "description": "Exactly 9 starting batting slots for the away team."
+        },
+        "homeLineup": {
+          "type": "array",
+          "description": "Exactly 9 starting batting slots for the home team."
+        },
+        "awayInningScores": {
+          "type": "array",
+          "description": "Runs scored by the away team per inning (up to 20 innings)."
+        },
+        "homeInningScores": {
+          "type": "array",
+          "description": "Runs scored by the home team per inning (up to 20 innings)."
+        },
+        "inning": {
+          "type": "integer",
+          "description": "Current inning number (1 to 20)."
+        },
+        "half": {
+          "type": "string",
+          "description": "Current half-inning: top (away batting) or bottom (home batting).",
+          "enum": ["top", "bottom"]
+        },
+        "outs": {
+          "type": "integer",
+          "description": "Current outs in the active half-inning (0 to 2)."
+        },
+        "bases": {
+          "type": "object",
+          "description": "Current base occupancy flags { first, second, third }."
+        },
+        "awayBatterIndex": {
+          "type": "integer",
+          "description": "Current batting order index (0 to 8) for the away team."
+        },
+        "homeBatterIndex": {
+          "type": "integer",
+          "description": "Current batting order index (0 to 8) for the home team."
+        },
+        "paCount": {
+          "type": "integer",
+          "description": "Total number of recorded plate appearances in this game."
+        },
+        "gameDate": {
+          "type": "string",
+          "description": "Scheduled or played date of the game (YYYY-MM-DD).",
+          "maxLength": 20
+        },
+        "venue": {
+          "type": "string",
+          "description": "Stadium or baseball field name where the game is played.",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the game was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the game was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "status",
+        "awayTeamName",
+        "homeTeamName",
+        "awayLineup",
+        "homeLineup",
+        "awayInningScores",
+        "homeInningScores",
+        "inning",
+        "half",
+        "outs",
+        "bases",
+        "awayBatterIndex",
+        "homeBatterIndex",
+        "paCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlateAppearance": {
+      "title": "PlateAppearance",
+      "description": "A single batting plate appearance event recorded in a baseball game, including outcome, RBI, runs scored, outs recorded, post-play base state, and undo snapshot.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the game owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "description": "Parent game document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seq": {
+          "type": "integer",
+          "description": "1-based sequential order of the plate appearance in the game."
+        },
+        "inning": {
+          "type": "integer",
+          "description": "Inning number when the plate appearance occurred (1 to 20)."
+        },
+        "half": {
+          "type": "string",
+          "description": "Half-inning when the plate appearance occurred.",
+          "enum": ["top", "bottom"]
+        },
+        "teamSide": {
+          "type": "string",
+          "description": "Batting team side.",
+          "enum": ["away", "home"]
+        },
+        "battingOrder": {
+          "type": "integer",
+          "description": "Batting order slot (1 to 9)."
+        },
+        "batterName": {
+          "type": "string",
+          "description": "Batter name snapshot at time of plate appearance.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "batterNumber": {
+          "type": "string",
+          "description": "Batter jersey number snapshot at time of plate appearance.",
+          "maxLength": 10
+        },
+        "result": {
+          "type": "string",
+          "description": "Plate appearance result code.",
+          "enum": ["1B", "2B", "3B", "HR", "BB", "IBB", "HBP", "E", "FC", "SO", "GO", "FO", "SF", "SH", "DP"]
+        },
+        "hitDirection": {
+          "type": "string",
+          "description": "Optional batted ball direction zone on the field.",
+          "enum": ["投", "捕", "一", "二", "三", "遊", "左", "中", "右"]
+        },
+        "hitType": {
+          "type": "string",
+          "description": "Optional batted ball trajectory type.",
+          "enum": ["滾地", "平飛", "高飛"]
+        },
+        "rbi": {
+          "type": "integer",
+          "description": "Runs batted in (0 to 4)."
+        },
+        "runsScored": {
+          "type": "integer",
+          "description": "Runs scored during this plate appearance (0 to 4)."
+        },
+        "outsRecorded": {
+          "type": "integer",
+          "description": "Outs recorded on this play (0 to 3)."
+        },
+        "basesAfter": {
+          "type": "object",
+          "description": "Base occupancy immediately after this plate appearance before any 3-out inning clear."
+        },
+        "inningChanged": {
+          "type": "boolean",
+          "description": "Whether this plate appearance triggered a 3-out half-inning switch."
+        },
+        "prevState": {
+          "type": "object",
+          "description": "Full game state snapshot prior to this plate appearance to allow exact undo."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this plate appearance was recorded."
+        }
+      },
+      "required": [
+        "ownerId",
+        "gameId",
+        "seq",
+        "inning",
+        "half",
+        "teamSide",
+        "battingOrder",
+        "batterName",
+        "batterNumber",
+        "result",
+        "rbi",
+        "runsScored",
+        "outsRecorded",
+        "basesAfter",
+        "inningChanged",
+        "prevState",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/Game" },
+      "description": "User-owned baseball game documents."
+    },
+    "/games/{gameId}/plateAppearances/{paId}": {
+      "schema": { "$ref": "#/entities/PlateAppearance" },
+      "description": "Subcollection of sequential plate appearances belonging to a specific game."
+    }
+  }
+}

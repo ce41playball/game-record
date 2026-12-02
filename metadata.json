@@ -1,0 +1,6 @@
+{
+  "name": "棒球打擊計分板",
+  "description": "高對比日間模式棒球比賽打擊記錄與統計系統，支援1至9局三出局自動換局、主客隊1至9棒推進與編輯、打點得分壘包追蹤及CSV統計報表匯出。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1132 @@
+import {
+  BarChart3,
+  CheckCircle2,
+  ChevronDown,
+  RotateCcw,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  BATTING_RESULTS,
+  computeTeamStats,
+  formatBasesSummary,
+  formatHalfInning,
+  formatInningLabel,
+  RESULT_META_MAP,
+  suggestPlayOutcome,
+  sumScores,
+} from '../lib/baseballEngine';
+import {
+  recordPlateAppearance,
+  undoLastPlateAppearance,
+  updateGameTeamsAndLineups,
+  updateManualInningState,
+} from '../lib/gameService';
+import type {
+  BasesState,
+  BattingResultCode,
+  GameDoc,
+  HalfInning,
+  HitDirection,
+  HitType,
+  PlateAppearanceDoc,
+  TeamSide,
+} from '../types/baseball';
+import { BaseballDiamond } from './BaseballDiamond';
+import { HitFieldSelector } from './HitFieldSelector';
+
+interface LiveScorekeeperProps {
+  game: GameDoc;
+  pas: PlateAppearanceDoc[];
+  uid: string;
+  onOpenReport: () => void;
+  onNotify: (msg: string) => void;
+}
+
+export function LiveScorekeeper({
+  game,
+  pas,
+  uid,
+  onOpenReport,
+  onNotify,
+}: LiveScorekeeperProps) {
+  const [selectedResult, setSelectedResult] = useState<BattingResultCode | null>(null);
+  const [hitDirection, setHitDirection] = useState<HitDirection | null>(null);
+  const [hitType, setHitType] = useState<HitType | null>(null);
+  const [rbi, setRbi] = useState<number>(0);
+  const [runsScored, setRunsScored] = useState<number>(0);
+  const [outsRecorded, setOutsRecorded] = useState<number>(0);
+  const [basesAfter, setBasesAfter] = useState<BasesState>({
+    first: game.bases.first,
+    second: game.bases.second,
+    third: game.bases.third,
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const [adjustingOuts, setAdjustingOuts] = useState(false);
+
+  // Modal: Block 1 Inning/Half/Outs picker
+  const [showInningModal, setShowInningModal] = useState(false);
+  const [draftInning, setDraftInning] = useState(game.inning);
+  const [draftHalf, setDraftHalf] = useState<HalfInning>(game.half);
+  const [draftOuts, setDraftOuts] = useState(game.outs);
+
+  // Modal: Block 2 Quick Edit Any Lineup Batter
+  const [showBatterModal, setShowBatterModal] = useState(false);
+  const [editTarget, setEditTarget] = useState<{ side: TeamSide; index: number }>({
+    side: 'away',
+    index: 0,
+  });
+  const [editBatterName, setEditBatterName] = useState('');
+  const [editBatterNumber, setEditBatterNumber] = useState('');
+  const [savingBatter, setSavingBatter] = useState(false);
+
+  const isCompleted = game.status === 'completed';
+  const activeSide: TeamSide = game.half === 'top' ? 'away' : 'home';
+  const activeLineup = activeSide === 'away' ? game.awayLineup : game.homeLineup;
+  const activeBatterIdx = activeSide === 'away' ? game.awayBatterIndex : game.homeBatterIndex;
+  const activeBatter = activeLineup[activeBatterIdx] ?? {
+    order: activeBatterIdx + 1,
+    name: `${activeBatterIdx + 1}棒`,
+    number: '',
+  };
+
+  const awayTotal = sumScores(game.awayInningScores);
+  const homeTotal = sumScores(game.homeInningScores);
+  const awayStats = computeTeamStats(game.awayLineup, pas, 'away');
+  const homeStats = computeTeamStats(game.homeLineup, pas, 'home');
+
+  // Sync Block 4 state when game state changes
+  useEffect(() => {
+    if (selectedResult) {
+      const suggested = suggestPlayOutcome(selectedResult, game.bases, game.outs);
+      setRbi(suggested.rbi);
+      setRunsScored(suggested.runsScored);
+      setOutsRecorded(suggested.outsRecorded);
+      setBasesAfter(suggested.basesAfter);
+    } else {
+      setRbi(0);
+      setRunsScored(0);
+      setOutsRecorded(0);
+      setBasesAfter({ ...game.bases });
+    }
+  }, [game.id, game.paCount, game.inning, game.half, game.outs, game.bases]);
+
+  function handleSelectResult(code: BattingResultCode) {
+    const prevAutoHitType =
+      selectedResult === 'GO'
+        ? '滾地'
+        : selectedResult === 'FO' || selectedResult === 'SF'
+        ? '高飛'
+        : null;
+
+    setSelectedResult(code);
+    if (code === 'GO') {
+      setHitType('滾地');
+    } else if (code === 'FO' || code === 'SF') {
+      setHitType('高飛');
+    } else if (
+      code === 'SO' ||
+      code === 'BB' ||
+      code === 'IBB' ||
+      code === 'HBP' ||
+      (prevAutoHitType && hitType === prevAutoHitType)
+    ) {
+      setHitType(null);
+    }
+
+    const suggested = suggestPlayOutcome(code, game.bases, game.outs);
+    setRbi(suggested.rbi);
+    setRunsScored(suggested.runsScored);
+    setOutsRecorded(suggested.outsRecorded);
+    setBasesAfter(suggested.basesAfter);
+  }
+
+  function handleToggleBaseAfter(base: keyof BasesState) {
+    setBasesAfter((prev) => ({ ...prev, [base]: !prev[base] }));
+  }
+
+  async function handleConfirmPlay() {
+    if (!selectedResult || isCompleted || submitting) return;
+    setSubmitting(true);
+    try {
+      const { inningChanged, newHalfInningLabel } = await recordPlateAppearance({
+        game,
+        uid,
+        result: selectedResult,
+        hitDirection,
+        hitType,
+        rbi,
+        runsScored,
+        outsRecorded,
+        basesAfter,
+      });
+
+      if (inningChanged) {
+        onNotify(`三出局！已自動換為 ${newHalfInningLabel}`);
+      } else {
+        const label = RESULT_META_MAP[selectedResult]?.label ?? selectedResult;
+        onNotify(`已記錄 ${activeBatter.order}棒 ${activeBatter.name}：${label}`);
+      }
+      setSelectedResult(null);
+      setHitDirection(null);
+      setHitType(null);
+      setRbi(0);
+      setRunsScored(0);
+      setOutsRecorded(0);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleUndo() {
+    if (pas.length === 0 || isCompleted || undoing) return;
+    const lastPa = pas[pas.length - 1];
+    setUndoing(true);
+    try {
+      await undoLastPlateAppearance(game, lastPa);
+      onNotify(`已撤銷上一筆記錄（第 ${lastPa.seq} 打席 · ${lastPa.batterName}）`);
+    } finally {
+      setUndoing(false);
+    }
+  }
+
+  function openInningEditor() {
+    setDraftInning(game.inning);
+    setDraftHalf(game.half);
+    setDraftOuts(game.outs);
+    setShowInningModal(true);
+  }
+
+  async function handleSaveManualInning() {
+    await updateManualInningState(game, draftInning, draftHalf, draftOuts, game.bases);
+    setShowInningModal(false);
+    onNotify(`已切換為 ${formatInningLabel(draftInning)} ${formatHalfInning(draftHalf)}`);
+  }
+
+  async function handleAdjustCurrentOuts(targetOuts: number) {
+    if (isCompleted || adjustingOuts) return;
+    setAdjustingOuts(true);
+    try {
+      if (targetOuts >= 3) {
+        const nextHalf: HalfInning = game.half === 'top' ? 'bottom' : 'top';
+        const nextInning = game.half === 'bottom' ? Math.min(game.inning + 1, 20) : game.inning;
+        await updateManualInningState(
+          game,
+          nextInning,
+          nextHalf,
+          0,
+          { first: false, second: false, third: false }
+        );
+        onNotify(`三出局！已換為 ${formatInningLabel(nextInning)} ${formatHalfInning(nextHalf)}`);
+      } else {
+        await updateManualInningState(game, game.inning, game.half, targetOuts, game.bases);
+        onNotify(`已調整目前出局數為 ${targetOuts} 出局`);
+      }
+    } finally {
+      setAdjustingOuts(false);
+    }
+  }
+
+  function openBatterEditor(side: TeamSide, index: number) {
+    if (isCompleted) return;
+    const lineup = side === 'away' ? game.awayLineup : game.homeLineup;
+    const target = lineup[index];
+    if (!target) return;
+    setEditTarget({ side, index });
+    setEditBatterName(target.name);
+    setEditBatterNumber(target.number);
+    setShowBatterModal(true);
+  }
+
+  async function handleSaveTargetBatter() {
+    if (isCompleted) return;
+    setSavingBatter(true);
+    try {
+      const updatedAway =
+        editTarget.side === 'away'
+          ? game.awayLineup.map((p, idx) =>
+              idx === editTarget.index
+                ? {
+                    ...p,
+                    name: editBatterName.trim().slice(0, 40) || p.name,
+                    number: editBatterNumber.trim().slice(0, 10),
+                  }
+                : p
+            )
+          : game.awayLineup;
+
+      const updatedHome =
+        editTarget.side === 'home'
+          ? game.homeLineup.map((p, idx) =>
+              idx === editTarget.index
+                ? {
+                    ...p,
+                    name: editBatterName.trim().slice(0, 40) || p.name,
+                    number: editBatterNumber.trim().slice(0, 10),
+                  }
+                : p
+            )
+          : game.homeLineup;
+
+      await updateGameTeamsAndLineups(
+        game.id,
+        game.title,
+        game.awayTeamName,
+        game.homeTeamName,
+        updatedAway,
+        updatedHome
+      );
+      setShowBatterModal(false);
+      const teamLabel = editTarget.side === 'away' ? game.awayTeamName : game.homeTeamName;
+      onNotify(`已更新 ${teamLabel} 第 ${editTarget.index + 1} 棒球員資料`);
+    } finally {
+      setSavingBatter(false);
+    }
+  }
+
+  const willTriggerInningSwitch = game.outs + outsRecorded >= 3;
+  const hitOptions = BATTING_RESULTS.filter((r) => r.category === 'hit');
+  const reachOptions = BATTING_RESULTS.filter((r) => r.category === 'reach');
+  const outOptions = BATTING_RESULTS.filter((r) => r.category === 'out');
+  const recentPas = [...pas].reverse().slice(0, 6);
+
+  return (
+    <div className="space-y-5">
+      {isCompleted && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="text-sm text-amber-950 font-medium">
+            本場比賽已結束鎖定，無法再新增或修改打席。您仍可查看統計並匯出 CSV 報表。
+          </div>
+          <button
+            type="button"
+            onClick={onOpenReport}
+            className="min-h-[44px] px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold whitespace-nowrap cursor-pointer"
+          >
+            前往戰報與匯出
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* LEFT COLUMN (Desktop): Block 1 + Block 2 + Recent Logs */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* 第一區塊：目前進行中的比賽局號、三出局自動更換上下半局 */}
+          <section
+            aria-label="第一區塊：比賽局數與出局控制"
+            className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-500">
+                第一區塊 · 局數與三出局自動換局
+              </div>
+              {!isCompleted && (
+                <button
+                  type="button"
+                  onClick={openInningEditor}
+                  className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>選擇局號</span>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Scoreboard Header */}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <div
+                className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 min-w-0 ${
+                  game.half === 'top'
+                    ? 'border-emerald-700 bg-emerald-50/70'
+                    : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                <span className="text-xs font-semibold text-slate-700 truncate">
+                  {game.awayTeamName}
+                </span>
+                <span className="font-display text-2xl font-extrabold text-slate-900 tabular-nums leading-none shrink-0">
+                  {awayTotal}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => !isCompleted && openInningEditor()}
+                className="px-2.5 py-1 rounded-lg hover:bg-slate-100 transition-colors text-center cursor-pointer shrink-0"
+                title="點擊切換局號與上下半局"
+              >
+                <div className="font-display text-lg font-extrabold text-slate-900 leading-tight whitespace-nowrap">
+                  {formatInningLabel(game.inning)}
+                  <span className="text-xs font-bold text-emerald-700 ml-1">
+                    {game.half === 'top' ? '上' : '下'}
+                  </span>
+                </div>
+              </button>
+
+              <div
+                className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 min-w-0 ${
+                  game.half === 'bottom'
+                    ? 'border-emerald-700 bg-emerald-50/70'
+                    : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                <span className="font-display text-2xl font-extrabold text-slate-900 tabular-nums leading-none shrink-0">
+                  {homeTotal}
+                </span>
+                <span className="text-xs font-semibold text-slate-700 truncate text-right">
+                  {game.homeTeamName}
+                </span>
+              </div>
+            </div>
+
+          </section>
+
+          {/* 第二區塊：主客隊上陣球員名單（左客隊、中棒次、右主隊） */}
+          <section
+            aria-label="第二區塊：主客隊打序名單"
+            className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-500">
+                第二區塊 · 主客隊打序（點擊球員可編輯）
+              </div>
+              <span className="font-mono-tabular text-xs text-slate-500">
+                {game.paCount} 打席
+              </span>
+            </div>
+
+            {/* Column Header: Away (Left) | Order (Center) | Home (Right) */}
+            <div className="grid grid-cols-[1fr_44px_1fr] items-center gap-1.5 pb-1.5 border-b border-slate-200">
+              <div
+                className={`text-xs font-bold truncate ${
+                  activeSide === 'away' ? 'text-emerald-700' : 'text-slate-600'
+                }`}
+              >
+                客 · {game.awayTeamName}
+                {activeSide === 'away' ? '（攻）' : ''}
+              </div>
+              <div className="text-[11px] font-bold text-slate-500 text-center">
+                棒次
+              </div>
+              <div
+                className={`text-xs font-bold text-right truncate ${
+                  activeSide === 'home' ? 'text-emerald-700' : 'text-slate-600'
+                }`}
+              >
+                {activeSide === 'home' ? '（攻）' : ''}
+                主 · {game.homeTeamName}
+              </div>
+            </div>
+
+            {/* 1-9 Batting Matchup Rows */}
+            <div className="space-y-1.5">
+              {Array.from({ length: 9 }, (_, idx) => {
+                const awayPlayer = game.awayLineup[idx] ?? {
+                  order: idx + 1,
+                  name: `${idx + 1}棒`,
+                  number: '',
+                };
+                const homePlayer = game.homeLineup[idx] ?? {
+                  order: idx + 1,
+                  name: `${idx + 1}棒`,
+                  number: '',
+                };
+
+                const isAwayCurrent = activeSide === 'away' && idx === game.awayBatterIndex;
+                const isHomeCurrent = activeSide === 'home' && idx === game.homeBatterIndex;
+                const isAwayNext = activeSide !== 'away' && idx === game.awayBatterIndex;
+                const isHomeNext = activeSide !== 'home' && idx === game.homeBatterIndex;
+                const awayRowStats = awayStats.rows[idx];
+                const homeRowStats = homeStats.rows[idx];
+                const awayAbH = `${awayRowStats?.ab ?? 0}-${awayRowStats?.h ?? 0}`;
+                const homeAbH = `${homeRowStats?.ab ?? 0}-${homeRowStats?.h ?? 0}`;
+
+                return (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-[1fr_44px_1fr] items-center gap-1.5"
+                  >
+                    {/* Left: Away Player */}
+                    <button
+                      type="button"
+                      disabled={isCompleted}
+                      onClick={() => openBatterEditor('away', idx)}
+                      className={`min-h-[42px] px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between gap-1.5 min-w-0 transition-colors ${
+                        isAwayCurrent
+                          ? 'bg-emerald-700 border-emerald-800 text-white font-bold'
+                          : isAwayNext
+                          ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
+                          : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
+                      } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
+                    >
+                      <span className="text-xs sm:text-sm truncate">{awayPlayer.name}</span>
+                      <span
+                        className={`font-mono-tabular text-[11px] shrink-0 ${
+                          isAwayCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'
+                        }`}
+                        title="打數-安打"
+                      >
+                        {awayAbH}
+                      </span>
+                    </button>
+
+                    {/* Center: Batting Order Divider */}
+                    <div
+                      className={`h-full min-h-[42px] rounded-lg flex items-center justify-center font-display text-base font-extrabold tabular-nums ${
+                        isAwayCurrent || isHomeCurrent
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {idx + 1}
+                    </div>
+
+                    {/* Right: Home Player */}
+                    <button
+                      type="button"
+                      disabled={isCompleted}
+                      onClick={() => openBatterEditor('home', idx)}
+                      className={`min-h-[42px] px-2.5 py-1.5 rounded-lg border text-right flex items-center justify-between gap-1.5 min-w-0 transition-colors ${
+                        isHomeCurrent
+                          ? 'bg-emerald-700 border-emerald-800 text-white font-bold'
+                          : isHomeNext
+                          ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
+                          : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
+                      } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
+                    >
+                      <span
+                        className={`font-mono-tabular text-[11px] shrink-0 ${
+                          isHomeCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'
+                        }`}
+                        title="打數-安打"
+                      >
+                        {homeAbH}
+                      </span>
+                      <span className="text-xs sm:text-sm truncate">{homePlayer.name}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Recent Plate Appearances + Undo (visible on desktop left col, or bottom on mobile) */}
+          <section className="hidden lg:block bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">最近打席記錄</h3>
+              {pas.length > 0 && !isCompleted && (
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={undoing}
+                  className="min-h-[40px] px-3 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{undoing ? '撤銷中...' : '撤銷上一筆'}</span>
+                </button>
+              )}
+            </div>
+            {recentPas.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                尚未記錄任何打席，請於右側選擇打擊結果並送出。
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {recentPas.map((pa) => (
+                  <div key={pa.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-mono-tabular text-slate-400 mr-2">#{pa.seq}</span>
+                      <span className="font-semibold text-slate-900">
+                        {formatInningLabel(pa.inning)}
+                        {pa.half === 'top' ? '上' : '下'} · {pa.battingOrder}棒 {pa.batterName}
+                      </span>
+                      <p className="text-slate-500 mt-0.5">
+                        {pa.rbi > 0 ? `${pa.rbi}打點 · ` : ''}
+                        {pa.runsScored > 0 ? `${pa.runsScored}得分 · ` : ''}
+                        {pa.outsRecorded > 0 ? `${pa.outsRecorded}出局 · ` : ''}
+                        {formatBasesSummary(pa.basesAfter)}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="font-bold text-slate-900 block">
+                        {RESULT_META_MAP[pa.result]?.label ?? pa.result}
+                      </span>
+                      {(pa.hitDirection || pa.hitType) && (
+                        <span className="text-[11px] font-medium text-emerald-700 block">
+                          {[pa.hitDirection, pa.hitType].filter(Boolean).join('·')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* RIGHT COLUMN (Desktop): Block 3 + Block 4 */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* 第三區塊：選擇打擊結果並能匯出數據統計報告 */}
+          <section
+            aria-label="第三區塊：打擊結果選擇與統計報表"
+            className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-500">
+                第三區塊 · 選擇打擊結果
+              </div>
+              <button
+                type="button"
+                onClick={onOpenReport}
+                className="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-emerald-700" />
+                <span>匯出統計報告</span>
+              </button>
+            </div>
+
+            {/* Category 1: Hits */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold text-emerald-800">安打</p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {hitOptions.map((opt) => {
+                  const active = selectedResult === opt.code;
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      disabled={isCompleted}
+                      onClick={() => handleSelectResult(opt.code)}
+                      className={`min-h-[42px] px-1.5 py-1.5 rounded-lg border text-center transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                        active
+                          ? 'bg-emerald-700 border-emerald-800 text-white'
+                          : 'bg-emerald-50/40 border-emerald-200 text-slate-900 hover:border-emerald-600'
+                      }`}
+                    >
+                      <span className="font-mono-tabular text-[10px] font-bold block leading-none opacity-80">
+                        {opt.code}
+                      </span>
+                      <span className="text-xs font-bold block whitespace-nowrap truncate mt-0.5 leading-tight">
+                        {opt.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Category 2: Walks / Reach */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold text-amber-800">保送與上壘</p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {reachOptions.map((opt) => {
+                  const active = selectedResult === opt.code;
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      disabled={isCompleted}
+                      onClick={() => handleSelectResult(opt.code)}
+                      className={`min-h-[42px] px-1.5 py-1.5 rounded-lg border text-center transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                        active
+                          ? 'bg-amber-500 border-amber-700 text-slate-950'
+                          : 'bg-amber-50/50 border-amber-200 text-slate-900 hover:border-amber-600'
+                      }`}
+                    >
+                      <span className="font-mono-tabular text-[10px] font-bold block leading-none opacity-75">
+                        {opt.code}
+                      </span>
+                      <span className="text-xs font-bold block whitespace-nowrap truncate mt-0.5 leading-tight">
+                        {opt.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Category 3: Outs / Sacrifices */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold text-orange-800">出局與推進</p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {outOptions.map((opt) => {
+                  const active = selectedResult === opt.code;
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      disabled={isCompleted}
+                      onClick={() => handleSelectResult(opt.code)}
+                      className={`min-h-[42px] px-1.5 py-1.5 rounded-lg border text-center transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                        active
+                          ? 'bg-orange-700 border-orange-900 text-white'
+                          : 'bg-slate-50 border-slate-200 text-slate-900 hover:border-orange-600'
+                      }`}
+                    >
+                      <span className="font-mono-tabular text-[10px] font-bold block leading-none opacity-75">
+                        {opt.code}
+                      </span>
+                      <span className="text-xs font-bold block whitespace-nowrap truncate mt-0.5 leading-tight">
+                        {opt.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* 擊球方向與擊球型態 */}
+          <section
+            aria-label="選擇擊球方向與擊球型態"
+            className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-500">
+                擊球方向與型態
+              </div>
+              <div className="flex items-center gap-2">
+                {hitDirection || hitType ? (
+                  <>
+                    <span className="text-xs font-bold text-emerald-700">
+                      已選：{[hitDirection, hitType].filter(Boolean).join(' · ')}
+                    </span>
+                    {!isCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHitDirection(null);
+                          setHitType(null);
+                        }}
+                        className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer"
+                      >
+                        清除
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-xs font-medium text-slate-400">選填</span>
+                )}
+              </div>
+            </div>
+
+            <HitFieldSelector
+              hitDirection={hitDirection}
+              hitType={hitType}
+              onChangeDirection={setHitDirection}
+              onChangeType={setHitType}
+              disabled={isCompleted}
+            />
+          </section>
+
+          {/* 第四區塊：紀錄打點數(0~4)、得分數(0~4)、打席後壘包狀況與造成出局數 */}
+          <section
+            aria-label="第四區塊：打點、得分、壘包與出局數記錄"
+            className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-500">
+                第四區塊 · 打點、得分、壘包狀況與造成出局數
+              </div>
+              {selectedResult ? (
+                <span className="text-xs font-bold text-emerald-700">
+                  已選：{RESULT_META_MAP[selectedResult]?.label}
+                </span>
+              ) : (
+                <span className="text-xs font-medium text-slate-400">
+                  請先於上方選擇打擊結果
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-start">
+              {/* RBI 0-4, Runs 0-4, Outs 0-3 */}
+              <div className="space-y-3">
+                {/* RBI 0..4 */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-emerald-800">打點數 (RBI)</span>
+                    <span className="font-mono-tabular text-[11px] font-semibold text-slate-500">
+                      0 ~ 4 分
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[0, 1, 2, 3, 4].map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        disabled={isCompleted}
+                        onClick={() => setRbi(val)}
+                        className={`min-h-[36px] rounded-lg border font-mono-tabular text-sm font-bold transition-all cursor-pointer active:scale-95 disabled:opacity-50 ${
+                          rbi === val
+                            ? 'bg-emerald-300 border-emerald-600 text-emerald-950'
+                            : 'bg-emerald-50/50 border-emerald-200 text-slate-800 hover:border-emerald-500'
+                        }`}
+                      >
+                        {val}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Runs 0..4 */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-800">本次得分數</span>
+                    <span className="font-mono-tabular text-[11px] font-semibold text-slate-500">
+                      0 ~ 4 分
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[0, 1, 2, 3, 4].map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        disabled={isCompleted}
+                        onClick={() => setRunsScored(val)}
+                        className={`min-h-[36px] rounded-lg border font-mono-tabular text-sm font-bold transition-all cursor-pointer active:scale-95 disabled:opacity-50 ${
+                          runsScored === val
+                            ? 'bg-yellow-300 border-yellow-600 text-slate-950'
+                            : 'bg-yellow-50/60 border-yellow-200 text-slate-800 hover:border-yellow-500'
+                        }`}
+                      >
+                        {val}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Outs caused 0..3 */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900">造成出局數</span>
+                    <span className="font-mono-tabular text-[11px] font-semibold text-slate-500">
+                      0 ~ 3 出局
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[0, 1, 2, 3].map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        disabled={isCompleted}
+                        onClick={() => setOutsRecorded(val)}
+                        className={`min-h-[36px] rounded-lg border font-mono-tabular text-sm font-bold transition-all cursor-pointer active:scale-95 disabled:opacity-50 ${
+                          outsRecorded === val
+                            ? 'bg-orange-700 border-orange-900 text-white'
+                            : 'bg-white border-slate-300 text-slate-800 hover:border-orange-600'
+                        }`}
+                      >
+                        {val}
+                      </button>
+                    ))}
+                  </div>
+                  {willTriggerInningSwitch && (
+                    <p className="text-xs font-bold text-orange-700 pt-1">
+                      累計達三出局 · 送出後將自動切換上下半局並清空壘包
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Post-PA Base Runners */}
+              <div className="space-y-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">打席後壘包狀況</p>
+                    <p className="text-xs text-slate-600">點擊一、二、三壘切換佔壘</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isCompleted}
+                    onClick={() => setBasesAfter({ first: false, second: false, third: false })}
+                    className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    清空壘包
+                  </button>
+                </div>
+
+                <BaseballDiamond
+                  bases={basesAfter}
+                  interactive={!isCompleted}
+                  onToggleBase={handleToggleBaseAfter}
+                  size="lg"
+                />
+
+                <p className="text-center text-xs font-bold text-slate-800">
+                  {willTriggerInningSwitch
+                    ? '三出局換局後將自動清空壘包'
+                    : formatBasesSummary(basesAfter)}
+                </p>
+
+                {/* Live Current Outs Display & Quick Adjustment for On-Field Situations */}
+                <div className="pt-3 border-t border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800">
+                      目前出局數（突發狀況可調整）
+                    </span>
+                    <span className="font-mono-tabular text-xs font-bold text-orange-700">
+                      {game.outs} / 3 出局
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[0, 1, 2].map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        disabled={isCompleted || adjustingOuts}
+                        onClick={() => handleAdjustCurrentOuts(val)}
+                        className={`min-h-[40px] rounded-lg border font-mono-tabular text-xs font-bold transition-all cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap ${
+                          game.outs === val
+                            ? 'bg-orange-700 border-orange-900 text-white'
+                            : 'bg-white border-slate-300 text-slate-800 hover:border-orange-600'
+                        }`}
+                      >
+                        {val} 出局
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={isCompleted || adjustingOuts}
+                      onClick={() => handleAdjustCurrentOuts(3)}
+                      className="min-h-[40px] rounded-lg border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-900 text-xs font-bold transition-all cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      滿3換局
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Submit & Mobile Undo Row */}
+            <div className="pt-2 flex flex-col sm:flex-row gap-3">
+              <button
+                type="button"
+                disabled={!selectedResult || isCompleted || submitting}
+                onClick={handleConfirmPlay}
+                className="flex-1 min-h-[52px] px-6 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] disabled:opacity-50 text-white font-bold text-base flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <CheckCircle2 className="w-5 h-5" />
+                <span className="whitespace-nowrap">
+                  {submitting
+                    ? '寫入雲端中...'
+                    : !selectedResult
+                    ? `請先選擇打擊結果（${activeBatter.order}棒 ${activeBatter.name}）`
+                    : `確認記錄（${activeBatter.order}棒 ${activeBatter.name}）`}
+                </span>
+              </button>
+
+              {pas.length > 0 && !isCompleted && (
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={undoing}
+                  className="lg:hidden min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>{undoing ? '撤銷中...' : '撤銷上一筆'}</span>
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* Mobile Recent Plays */}
+          <section className="lg:hidden bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">最近打席記錄</h3>
+            {recentPas.length === 0 ? (
+              <p className="text-xs text-slate-500 py-3 text-center">尚未記錄任何打席</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {recentPas.map((pa) => (
+                  <div key={pa.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-mono-tabular text-slate-400 mr-1.5">#{pa.seq}</span>
+                      <span className="font-semibold text-slate-900">
+                        {formatInningLabel(pa.inning)}
+                        {pa.half === 'top' ? '上' : '下'} · {pa.battingOrder}棒 {pa.batterName}
+                      </span>
+                      <p className="text-slate-500 mt-0.5">
+                        {pa.rbi > 0 ? `${pa.rbi}打點 · ` : ''}
+                        {pa.runsScored > 0 ? `${pa.runsScored}得分 · ` : ''}
+                        {pa.outsRecorded > 0 ? `${pa.outsRecorded}出局 · ` : ''}
+                        {formatBasesSummary(pa.basesAfter)}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="font-bold text-slate-900 block">
+                        {RESULT_META_MAP[pa.result]?.label ?? pa.result}
+                      </span>
+                      {(pa.hitDirection || pa.hitType) && (
+                        <span className="text-[11px] font-medium text-emerald-700 block">
+                          {[pa.hitDirection, pa.hitType].filter(Boolean).join('·')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {/* Modal 1: Manual Inning / Half / Outs Picker */}
+      {showInningModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="選擇比賽局號與出局數"
+        >
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-5 border border-slate-200">
+            <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto sm:hidden" />
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">選擇目前比賽局號</h3>
+              <button
+                type="button"
+                onClick={() => setShowInningModal(false)}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+                aria-label="關閉"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-slate-600">局數（1–9 局及延長賽）</p>
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => setDraftInning(num)}
+                    className={`min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer ${
+                      draftInning === num
+                        ? 'bg-slate-900 border-slate-900 text-white'
+                        : 'bg-white border-slate-200 text-slate-800 hover:border-slate-500'
+                    }`}
+                  >
+                    {formatInningLabel(num)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setDraftHalf('top')}
+                className={`min-h-[48px] rounded-xl border-2 text-sm font-bold cursor-pointer ${
+                  draftHalf === 'top'
+                    ? 'bg-emerald-700 border-emerald-800 text-white'
+                    : 'bg-white border-slate-200 text-slate-800'
+                }`}
+              >
+                上半局（客隊）
+              </button>
+              <button
+                type="button"
+                onClick={() => setDraftHalf('bottom')}
+                className={`min-h-[48px] rounded-xl border-2 text-sm font-bold cursor-pointer ${
+                  draftHalf === 'bottom'
+                    ? 'bg-emerald-700 border-emerald-800 text-white'
+                    : 'bg-white border-slate-200 text-slate-800'
+                }`}
+              >
+                下半局（主隊）
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-slate-600">目前出局數</p>
+              <div className="grid grid-cols-3 gap-2">
+                {[0, 1, 2].map((o) => (
+                  <button
+                    key={o}
+                    type="button"
+                    onClick={() => setDraftOuts(o)}
+                    className={`min-h-[44px] rounded-xl border-2 font-mono-tabular text-sm font-bold cursor-pointer ${
+                      draftOuts === o
+                        ? 'bg-orange-700 border-orange-900 text-white'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    {o} 出局
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveManualInning}
+              className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm cursor-pointer"
+            >
+              套用局數設定
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Quick Edit Active Batter */}
+      {showBatterModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="編輯目前打擊球員"
+        >
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-4 border border-slate-200">
+            <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto sm:hidden" />
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">
+                編輯 {editTarget.side === 'away' ? game.awayTeamName : game.homeTeamName} · 第 {editTarget.index + 1} 棒
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowBatterModal(false)}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+                aria-label="關閉"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-slate-700">球員姓名</span>
+              <input
+                type="text"
+                maxLength={40}
+                value={editBatterName}
+                onChange={(e) => setEditBatterName(e.target.value)}
+                className="w-full min-h-[48px] px-3 rounded-xl border border-slate-300 text-base font-medium text-slate-900 focus:outline-none focus:border-emerald-700"
+              />
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-slate-700">背號</span>
+              <input
+                type="text"
+                maxLength={10}
+                value={editBatterNumber}
+                onChange={(e) => setEditBatterNumber(e.target.value)}
+                className="w-full min-h-[48px] px-3 rounded-xl border border-slate-300 text-base font-mono-tabular text-slate-900 focus:outline-none focus:border-emerald-700"
+              />
+            </label>
+
+            <button
+              type="button"
+              disabled={savingBatter}
+              onClick={handleSaveTargetBatter}
+              className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm cursor-pointer disabled:opacity-50"
+            >
+              {savingBatter ? '儲存中...' : '儲存球員資料'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
