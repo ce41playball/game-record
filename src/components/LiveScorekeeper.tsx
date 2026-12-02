@@ -71,6 +71,7 @@ export function LiveScorekeeper({
   const [draftInning, setDraftInning] = useState(game.inning);
   const [draftHalf, setDraftHalf] = useState<HalfInning>(game.half);
   const [draftOuts, setDraftOuts] = useState(game.outs);
+  const [maxInningOption, setMaxInningOption] = useState<number>(() => Math.max(9, game.inning));
 
   // Modal: Block 2 Quick Edit Any Lineup Batter
   const [showBatterModal, setShowBatterModal] = useState(false);
@@ -85,7 +86,8 @@ export function LiveScorekeeper({
   const isCompleted = game.status === 'completed';
   const activeSide: TeamSide = game.half === 'top' ? 'away' : 'home';
   const activeLineup = activeSide === 'away' ? game.awayLineup : game.homeLineup;
-  const activeBatterIdx = activeSide === 'away' ? game.awayBatterIndex : game.homeBatterIndex;
+  const rawBatterIdx = activeSide === 'away' ? game.awayBatterIndex : game.homeBatterIndex;
+  const activeBatterIdx = Math.min(rawBatterIdx, Math.max(0, activeLineup.length - 1));
   const activeBatter = activeLineup[activeBatterIdx] ?? {
     order: activeBatterIdx + 1,
     name: `${activeBatterIdx + 1}棒`,
@@ -196,6 +198,7 @@ export function LiveScorekeeper({
     setDraftInning(game.inning);
     setDraftHalf(game.half);
     setDraftOuts(game.outs);
+    setMaxInningOption(Math.max(9, game.inning));
     setShowInningModal(true);
   }
 
@@ -420,95 +423,116 @@ export function LiveScorekeeper({
               </div>
             </div>
 
-            {/* 1-9 Batting Matchup Rows */}
+            {/* 1-N Batting Matchup Rows */}
             <div className="space-y-1.5">
-              {Array.from({ length: 9 }, (_, idx) => {
-                const awayPlayer = game.awayLineup[idx] ?? {
-                  order: idx + 1,
-                  name: `${idx + 1}棒`,
-                  number: '',
-                };
-                const homePlayer = game.homeLineup[idx] ?? {
-                  order: idx + 1,
-                  name: `${idx + 1}棒`,
-                  number: '',
-                };
+              {Array.from(
+                { length: Math.max(9, game.awayLineup.length, game.homeLineup.length) },
+                (_, idx) => {
+                  const hasAwaySlot = idx < game.awayLineup.length;
+                  const hasHomeSlot = idx < game.homeLineup.length;
+                  const awayPlayer = game.awayLineup[idx];
+                  const homePlayer = game.homeLineup[idx];
 
-                const isAwayCurrent = activeSide === 'away' && idx === game.awayBatterIndex;
-                const isHomeCurrent = activeSide === 'home' && idx === game.homeBatterIndex;
-                const isAwayNext = activeSide !== 'away' && idx === game.awayBatterIndex;
-                const isHomeNext = activeSide !== 'home' && idx === game.homeBatterIndex;
-                const awayRowStats = awayStats.rows[idx];
-                const homeRowStats = homeStats.rows[idx];
-                const awayAbH = `${awayRowStats?.ab ?? 0}-${awayRowStats?.h ?? 0}`;
-                const homeAbH = `${homeRowStats?.ab ?? 0}-${homeRowStats?.h ?? 0}`;
+                  const clampedAwayIdx = Math.min(
+                    game.awayBatterIndex,
+                    Math.max(0, game.awayLineup.length - 1)
+                  );
+                  const clampedHomeIdx = Math.min(
+                    game.homeBatterIndex,
+                    Math.max(0, game.homeLineup.length - 1)
+                  );
+                  const isAwayCurrent =
+                    hasAwaySlot && activeSide === 'away' && idx === clampedAwayIdx;
+                  const isHomeCurrent =
+                    hasHomeSlot && activeSide === 'home' && idx === clampedHomeIdx;
+                  const isAwayNext =
+                    hasAwaySlot && activeSide !== 'away' && idx === clampedAwayIdx;
+                  const isHomeNext =
+                    hasHomeSlot && activeSide !== 'home' && idx === clampedHomeIdx;
+                  const awayRowStats = awayStats.rows[idx];
+                  const homeRowStats = homeStats.rows[idx];
+                  const awayAbH = `${awayRowStats?.ab ?? 0}-${awayRowStats?.h ?? 0}`;
+                  const homeAbH = `${homeRowStats?.ab ?? 0}-${homeRowStats?.h ?? 0}`;
 
-                return (
-                  <div
-                    key={idx}
-                    className="grid grid-cols-[1fr_44px_1fr] items-center gap-1.5"
-                  >
-                    {/* Left: Away Player */}
-                    <button
-                      type="button"
-                      disabled={isCompleted}
-                      onClick={() => openBatterEditor('away', idx)}
-                      className={`min-h-[42px] px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between gap-1.5 min-w-0 transition-colors ${
-                        isAwayCurrent
-                          ? 'bg-emerald-700 border-emerald-800 text-white font-bold'
-                          : isAwayNext
-                          ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
-                          : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
-                      } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
-                    >
-                      <span className="text-xs sm:text-sm truncate">{awayPlayer.name}</span>
-                      <span
-                        className={`font-mono-tabular text-[11px] shrink-0 ${
-                          isAwayCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'
-                        }`}
-                        title="打數-安打"
-                      >
-                        {awayAbH}
-                      </span>
-                    </button>
-
-                    {/* Center: Batting Order Divider */}
+                  return (
                     <div
-                      className={`h-full min-h-[42px] rounded-lg flex items-center justify-center font-display text-base font-extrabold tabular-nums ${
-                        isAwayCurrent || isHomeCurrent
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
+                      key={idx}
+                      className="grid grid-cols-[1fr_44px_1fr] items-center gap-1.5"
                     >
-                      {idx + 1}
-                    </div>
+                      {/* Left: Away Player */}
+                      {hasAwaySlot && awayPlayer ? (
+                        <button
+                          type="button"
+                          disabled={isCompleted}
+                          onClick={() => openBatterEditor('away', idx)}
+                          className={`min-h-[42px] px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between gap-1.5 min-w-0 transition-colors ${
+                            isAwayCurrent
+                              ? 'bg-emerald-700 border-emerald-800 text-white font-bold'
+                              : isAwayNext
+                              ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
+                              : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
+                          } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
+                        >
+                          <span className="text-xs sm:text-sm truncate">{awayPlayer.name}</span>
+                          <span
+                            className={`font-mono-tabular text-[11px] shrink-0 ${
+                              isAwayCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'
+                            }`}
+                            title="打數-安打"
+                          >
+                            {awayAbH}
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="min-h-[42px] px-2.5 py-1.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 flex items-center text-xs text-slate-300">
+                          —
+                        </div>
+                      )}
 
-                    {/* Right: Home Player */}
-                    <button
-                      type="button"
-                      disabled={isCompleted}
-                      onClick={() => openBatterEditor('home', idx)}
-                      className={`min-h-[42px] px-2.5 py-1.5 rounded-lg border text-right flex items-center justify-between gap-1.5 min-w-0 transition-colors ${
-                        isHomeCurrent
-                          ? 'bg-emerald-700 border-emerald-800 text-white font-bold'
-                          : isHomeNext
-                          ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
-                          : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
-                      } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
-                    >
-                      <span
-                        className={`font-mono-tabular text-[11px] shrink-0 ${
-                          isHomeCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'
+                      {/* Center: Batting Order Divider */}
+                      <div
+                        className={`h-full min-h-[42px] rounded-lg flex items-center justify-center font-display text-base font-extrabold tabular-nums ${
+                          isAwayCurrent || isHomeCurrent
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 text-slate-700'
                         }`}
-                        title="打數-安打"
                       >
-                        {homeAbH}
-                      </span>
-                      <span className="text-xs sm:text-sm truncate">{homePlayer.name}</span>
-                    </button>
-                  </div>
-                );
-              })}
+                        {idx + 1}
+                      </div>
+
+                      {/* Right: Home Player */}
+                      {hasHomeSlot && homePlayer ? (
+                        <button
+                          type="button"
+                          disabled={isCompleted}
+                          onClick={() => openBatterEditor('home', idx)}
+                          className={`min-h-[42px] px-2.5 py-1.5 rounded-lg border text-right flex items-center justify-between gap-1.5 min-w-0 transition-colors ${
+                            isHomeCurrent
+                              ? 'bg-emerald-700 border-emerald-800 text-white font-bold'
+                              : isHomeNext
+                              ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
+                              : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
+                          } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
+                        >
+                          <span
+                            className={`font-mono-tabular text-[11px] shrink-0 ${
+                              isHomeCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'
+                            }`}
+                            title="打數-安打"
+                          >
+                            {homeAbH}
+                          </span>
+                          <span className="text-xs sm:text-sm truncate">{homePlayer.name}</span>
+                        </button>
+                      ) : (
+                        <div className="min-h-[42px] px-2.5 py-1.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 flex items-center justify-end text-xs text-slate-300">
+                          —
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+              )}
             </div>
           </section>
 
@@ -997,7 +1021,7 @@ export function LiveScorekeeper({
             <div className="space-y-2">
               <p className="text-xs font-bold text-slate-600">局數（1–9 局及延長賽）</p>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((num) => (
+                {Array.from({ length: maxInningOption }, (_, i) => i + 1).map((num) => (
                   <button
                     key={num}
                     type="button"
@@ -1011,6 +1035,18 @@ export function LiveScorekeeper({
                     {formatInningLabel(num)}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  disabled={maxInningOption >= 20}
+                  onClick={() => {
+                    const next = Math.min(20, maxInningOption + 1);
+                    setMaxInningOption(next);
+                    setDraftInning(next);
+                  }}
+                  className="min-h-[44px] rounded-xl border-2 border-dashed border-emerald-500 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-sm font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  延長賽＋
+                </button>
               </div>
             </div>
 

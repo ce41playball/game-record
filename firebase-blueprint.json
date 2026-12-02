@@ -36,11 +36,11 @@
         },
         "awayLineup": {
           "type": "array",
-          "description": "Exactly 9 starting batting slots for the away team."
+          "description": "Starting batting slots for the away team (9 to 30 slots)."
         },
         "homeLineup": {
           "type": "array",
-          "description": "Exactly 9 starting batting slots for the home team."
+          "description": "Starting batting slots for the home team (9 to 30 slots)."
         },
         "awayInningScores": {
           "type": "array",
@@ -69,11 +69,11 @@
         },
         "awayBatterIndex": {
           "type": "integer",
-          "description": "Current batting order index (0 to 8) for the away team."
+          "description": "Current batting order index (0 to 29) for the away team."
         },
         "homeBatterIndex": {
           "type": "integer",
-          "description": "Current batting order index (0 to 8) for the home team."
+          "description": "Current batting order index (0 to 29) for the home team."
         },
         "paCount": {
           "type": "integer",
@@ -158,7 +158,7 @@
         },
         "battingOrder": {
           "type": "integer",
-          "description": "Batting order slot (1 to 9)."
+          "description": "Batting order slot (1 to 30)."
         },
         "batterName": {
           "type": "string",

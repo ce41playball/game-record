@@ -1,4 +1,4 @@
-import { Check, Plus, RotateCcw } from 'lucide-react';
+import { Check, Minus, Plus, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createDefaultLineup } from '../lib/baseballEngine';
 import { createNewGame, updateGameTeamsAndLineups } from '../lib/gameService';
@@ -178,6 +178,42 @@ export function LineupManager({
     scheduleAutoSave();
   }
 
+  function handleAddBatterSlot() {
+    if (!game || isCompleted) return;
+    if (currentLineup.length >= 30) return;
+    const nextOrder = currentLineup.length + 1;
+    const teamName =
+      activeSide === 'away'
+        ? newAwayName.trim() || '客隊'
+        : newHomeName.trim() || '主隊';
+    const newSlot: PlayerSlot = {
+      order: nextOrder,
+      name: `${teamName} ${nextOrder}棒`,
+      number: String(nextOrder),
+      position: '',
+    };
+    if (activeSide === 'away') {
+      setAwayLineup((prev) => [...prev, newSlot]);
+    } else {
+      setHomeLineup((prev) => [...prev, newSlot]);
+    }
+    scheduleAutoSave();
+    onNotify(`已新增${activeSide === 'away' ? '客隊' : '主隊'}第 ${nextOrder} 棒`);
+  }
+
+  function handleRemoveBatterSlot() {
+    if (!game || isCompleted) return;
+    if (currentLineup.length <= 9) return;
+    const removedOrder = currentLineup.length;
+    if (activeSide === 'away') {
+      setAwayLineup((prev) => prev.slice(0, -1));
+    } else {
+      setHomeLineup((prev) => prev.slice(0, -1));
+    }
+    scheduleAutoSave();
+    onNotify(`已刪除${activeSide === 'away' ? '客隊' : '主隊'}第 ${removedOrder} 棒`);
+  }
+
   function handleResetTeamLineup() {
     const teamName = activeSide === 'away' ? newAwayName : newHomeName;
     const defaults = createDefaultLineup(teamName || (activeSide === 'away' ? '客隊' : '主隊'));
@@ -313,6 +349,7 @@ export function LineupManager({
 
       {game && (
         <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-5 space-y-3">
+          <h2 className="text-lg font-bold text-slate-900">先發名單輸入</h2>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex p-1 bg-slate-100 rounded-xl">
               <button
@@ -448,6 +485,34 @@ export function LineupManager({
                 );
               })}
             </div>
+
+            {!isCompleted && (
+              <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={currentLineup.length >= 30}
+                  onClick={handleAddBatterSlot}
+                  className="w-full min-h-[42px] px-3 rounded-xl border-2 border-dashed border-emerald-500 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>棒次＋（新增第 {currentLineup.length + 1} 棒）</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={currentLineup.length <= 9}
+                  onClick={handleRemoveBatterSlot}
+                  className="w-full min-h-[42px] px-3 rounded-xl border-2 border-dashed border-rose-400 bg-rose-50/70 hover:bg-rose-100 text-rose-800 text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <Minus className="w-4 h-4" />
+                  <span>
+                    {currentLineup.length > 9
+                      ? `棒次－（刪除第 ${currentLineup.length} 棒）`
+                      : '棒次－（最少 9 棒）'}
+                  </span>
+                </button>
+              </div>
+            )}
           </section>
       )}
     </div>

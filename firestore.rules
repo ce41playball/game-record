@@ -52,8 +52,8 @@ service cloud.firestore {
         && ps.half in ['top', 'bottom']
         && ps.outs is int && ps.outs >= 0 && ps.outs <= 2
         && isValidBases(ps.bases)
-        && ps.awayBatterIndex is int && ps.awayBatterIndex >= 0 && ps.awayBatterIndex <= 8
-        && ps.homeBatterIndex is int && ps.homeBatterIndex >= 0 && ps.homeBatterIndex <= 8
+        && ps.awayBatterIndex is int && ps.awayBatterIndex >= 0 && ps.awayBatterIndex <= 29
+        && ps.homeBatterIndex is int && ps.homeBatterIndex >= 0 && ps.homeBatterIndex <= 29
         && ps.awayInningScores is list && ps.awayInningScores.size() >= 9 && ps.awayInningScores.size() <= 20
         && ps.homeInningScores is list && ps.homeInningScores.size() >= 9 && ps.homeInningScores.size() <= 20
         && ps.paCount is int && ps.paCount >= 0 && ps.paCount <= 500;
@@ -78,16 +78,16 @@ service cloud.firestore {
         && data.status in ['in_progress', 'completed']
         && data.awayTeamName is string && data.awayTeamName.size() >= 1 && data.awayTeamName.size() <= 40
         && data.homeTeamName is string && data.homeTeamName.size() >= 1 && data.homeTeamName.size() <= 40
-        && data.awayLineup is list && data.awayLineup.size() == 9 && data.awayLineup[0] is map
-        && data.homeLineup is list && data.homeLineup.size() == 9 && data.homeLineup[0] is map
+        && data.awayLineup is list && data.awayLineup.size() >= 9 && data.awayLineup.size() <= 30 && data.awayLineup[0] is map
+        && data.homeLineup is list && data.homeLineup.size() >= 9 && data.homeLineup.size() <= 30 && data.homeLineup[0] is map
         && data.awayInningScores is list && data.awayInningScores.size() >= 9 && data.awayInningScores.size() <= 20 && data.awayInningScores[0] is int
         && data.homeInningScores is list && data.homeInningScores.size() >= 9 && data.homeInningScores.size() <= 20 && data.homeInningScores[0] is int
         && data.inning is int && data.inning >= 1 && data.inning <= 20
         && data.half in ['top', 'bottom']
         && data.outs is int && data.outs >= 0 && data.outs <= 2
         && isValidBases(data.bases)
-        && data.awayBatterIndex is int && data.awayBatterIndex >= 0 && data.awayBatterIndex <= 8
-        && data.homeBatterIndex is int && data.homeBatterIndex >= 0 && data.homeBatterIndex <= 8
+        && data.awayBatterIndex is int && data.awayBatterIndex >= 0 && data.awayBatterIndex <= 29
+        && data.homeBatterIndex is int && data.homeBatterIndex >= 0 && data.homeBatterIndex <= 29
         && data.paCount is int && data.paCount >= 0 && data.paCount <= 500
         && (!('gameDate' in data) || (data.gameDate is string && data.gameDate.size() <= 20))
         && (!('venue' in data) || (data.venue is string && data.venue.size() <= 80))
@@ -117,7 +117,7 @@ service cloud.firestore {
         && data.inning is int && data.inning >= 1 && data.inning <= 20
         && data.half in ['top', 'bottom']
         && data.teamSide in ['away', 'home']
-        && data.battingOrder is int && data.battingOrder >= 1 && data.battingOrder <= 9
+        && data.battingOrder is int && data.battingOrder >= 1 && data.battingOrder <= 30
         && data.batterName is string && data.batterName.size() >= 1 && data.batterName.size() <= 40
         && data.batterNumber is string && data.batterNumber.size() <= 10
         && data.result in ['1B', '2B', '3B', 'HR', 'BB', 'IBB', 'HBP', 'E', 'FC', 'SO', 'GO', 'FO', 'SF', 'SH', 'DP']

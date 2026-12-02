@@ -131,7 +131,7 @@ function ScorekeeperShell() {
     { id: 'record', label: '成績輸入', mobileLabel: '成績輸入', icon: ClipboardList },
     { id: 'lineup', label: '創建比賽', mobileLabel: '創建比賽', icon: Users },
     { id: 'report', label: '本場戰報', mobileLabel: '本場戰報', icon: BarChart3 },
-    { id: 'games', label: '雲端場次', mobileLabel: '場次', icon: FolderKanban },
+    { id: 'games', label: '比賽查詢', mobileLabel: '比賽查詢', icon: FolderKanban },
   ];
 
   async function handleSignOut() {

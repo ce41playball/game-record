@@ -44,7 +44,7 @@ function getTimestampMillis(ts: unknown): number {
 }
 
 function sanitizeLineup(lineup: PlayerSlot[]): PlayerSlot[] {
-  return lineup.slice(0, 9).map((p, idx) => ({
+  return lineup.slice(0, 30).map((p, idx) => ({
     order: idx + 1,
     name: (p.name || `${idx + 1}棒`).trim().slice(0, 40) || `${idx + 1}棒`,
     number: (p.number || '').trim().slice(0, 10),
@@ -149,7 +149,8 @@ export async function recordPlateAppearance({
 
   const activeSide: TeamSide = game.half === 'top' ? 'away' : 'home';
   const lineup = activeSide === 'away' ? game.awayLineup : game.homeLineup;
-  const batterIndex = activeSide === 'away' ? game.awayBatterIndex : game.homeBatterIndex;
+  const rawBatterIndex = activeSide === 'away' ? game.awayBatterIndex : game.homeBatterIndex;
+  const batterIndex = Math.min(rawBatterIndex, Math.max(0, lineup.length - 1));
   const batter = lineup[batterIndex] ?? { order: batterIndex + 1, name: `${batterIndex + 1}棒`, number: '' };
 
   const cleanRbi = Math.max(0, Math.min(4, Math.trunc(rbi)));

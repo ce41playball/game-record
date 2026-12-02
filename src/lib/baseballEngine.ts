@@ -349,10 +349,14 @@ export function computeNextGameState(
     homeScores[game.inning - 1] = (homeScores[game.inning - 1] || 0) + runsScored;
   }
 
+  const awayLen = Math.max(1, game.awayLineup.length);
+  const homeLen = Math.max(1, game.homeLineup.length);
+  const clampedAwayIdx = Math.min(game.awayBatterIndex, awayLen - 1);
+  const clampedHomeIdx = Math.min(game.homeBatterIndex, homeLen - 1);
   const nextAwayBatter =
-    activeSide === 'away' ? (game.awayBatterIndex + 1) % 9 : game.awayBatterIndex;
+    activeSide === 'away' ? (clampedAwayIdx + 1) % awayLen : clampedAwayIdx;
   const nextHomeBatter =
-    activeSide === 'home' ? (game.homeBatterIndex + 1) % 9 : game.homeBatterIndex;
+    activeSide === 'home' ? (clampedHomeIdx + 1) % homeLen : clampedHomeIdx;
 
   const totalOuts = game.outs + outsRecorded;
   let nextInning = game.inning;
@@ -576,4 +580,44 @@ export function formatAvg(val: number): string {
   if (!Number.isFinite(val) || val <= 0) return '.000';
   if (val >= 1) return val.toFixed(3);
   return val.toFixed(3).replace(/^0/, '');
+}
+
+export function formatPaShortResult(pa: PlateAppearanceDoc): string {
+  const dir = pa.hitDirection ?? '';
+  switch (pa.result) {
+    case '1B':
+      return dir ? `${dir}安` : '一安';
+    case '2B':
+      return dir ? `${dir}２` : '二安';
+    case '3B':
+      return dir ? `${dir}３` : '三安';
+    case 'HR':
+      return dir ? `${dir}全` : '全壘';
+    case 'BB':
+      return '四壞';
+    case 'IBB':
+      return '故四';
+    case 'HBP':
+      return '觸身';
+    case 'E':
+      return dir ? `${dir}失` : '失誤';
+    case 'FC':
+      return dir ? `${dir}野` : '野選';
+    case 'SO':
+      return '三振';
+    case 'GO':
+      return dir ? `${dir}滾` : '滾地';
+    case 'FO':
+      if (pa.hitType === '平飛') {
+        return dir ? `${dir}平` : '平飛';
+      }
+      return dir ? `${dir}飛` : '飛球';
+    case 'SF':
+    case 'SH':
+      return dir ? `${dir}犧` : '犧';
+    case 'DP':
+      return dir ? `${dir}雙` : '雙殺';
+    default:
+      return pa.result;
+  }
 }

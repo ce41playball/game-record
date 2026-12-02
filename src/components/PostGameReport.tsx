@@ -6,6 +6,7 @@ import {
   formatBasesSummary,
   formatHalfInning,
   formatInningLabel,
+  formatPaShortResult,
   RESULT_META_MAP,
   sumScores,
 } from '../lib/baseballEngine';
@@ -315,6 +316,151 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
             </tfoot>
           </table>
         </div>
+      </section>
+
+      {/* Home & Away Plate Appearance Results by Inning (Separate Team Blocks) */}
+      <section className="space-y-6">
+        {(
+          [
+            {
+              side: 'away' as const,
+              label: `客隊 · ${game.awayTeamName}`,
+              lineup: game.awayLineup,
+            },
+            {
+              side: 'home' as const,
+              label: `主隊 · ${game.homeTeamName}`,
+              lineup: game.homeLineup,
+            },
+          ] as const
+        ).map((teamBlock) => {
+          const teamPas = pas.filter((p) => p.teamSide === teamBlock.side);
+          const inningCount = Math.max(
+            displayInnings,
+            ...teamPas.map((p) => p.inning)
+          );
+
+          const isHitResult = (code: PlateAppearanceDoc['result']) =>
+            code === '1B' || code === '2B' || code === '3B' || code === 'HR';
+          const isWalkOrSacResult = (code: PlateAppearanceDoc['result']) =>
+            code === 'BB' ||
+            code === 'IBB' ||
+            code === 'HBP' ||
+            code === 'SF' ||
+            code === 'SH';
+
+          const renderPaTag = (pa: PlateAppearanceDoc) => {
+            const styleClass = isHitResult(pa.result)
+              ? 'bg-red-50 border-red-200 text-red-600'
+              : isWalkOrSacResult(pa.result)
+              ? 'bg-yellow-100 border-yellow-300 text-slate-950'
+              : 'bg-slate-100 border-slate-200 text-slate-700';
+            const fullDetail = [
+              `${formatInningLabel(pa.inning)}${pa.half === 'top' ? '上' : '下'}`,
+              [pa.hitDirection, pa.hitType].filter(Boolean).join('·'),
+              RESULT_META_MAP[pa.result]?.label ?? pa.result,
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return (
+              <span
+                key={pa.id}
+                title={fullDetail}
+                className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[11px] sm:text-xs font-bold leading-tight whitespace-nowrap ${styleClass}`}
+              >
+                {formatPaShortResult(pa)}
+              </span>
+            );
+          };
+
+          return (
+            <div
+              key={teamBlock.side}
+              className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-slate-900">
+                  {teamBlock.label} · 逐局打席結果
+                </h3>
+                <span className="font-mono-tabular text-xs text-slate-500">
+                  共 {teamPas.length} 打席
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs sm:text-sm border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-[11px] sm:text-xs text-slate-500">
+                      <th className="sticky left-0 z-10 bg-white py-2 px-1.5 w-9 min-w-[36px] text-center font-bold whitespace-nowrap">
+                        棒次
+                      </th>
+                      <th className="sticky left-[36px] z-10 bg-white py-2 pr-2 pl-1 min-w-[76px] text-left font-bold whitespace-nowrap border-r border-slate-100">
+                        球員
+                      </th>
+                      {Array.from({ length: inningCount }, (_, i) => (
+                        <th
+                          key={i}
+                          className="py-2 px-1.5 min-w-[48px] text-center font-mono-tabular font-semibold whitespace-nowrap"
+                        >
+                          {i + 1}局
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {Array.from(
+                      { length: Math.max(9, teamBlock.lineup.length) },
+                      (_, idx) => {
+                      const order = idx + 1;
+                      const player = teamBlock.lineup[idx] ?? {
+                        order,
+                        name: `${order}棒`,
+                        number: '',
+                      };
+                      return (
+                        <tr key={order} className="group hover:bg-slate-50">
+                          <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 py-2 px-1.5 text-center font-mono-tabular font-bold text-slate-500 whitespace-nowrap">
+                            {order}
+                          </td>
+                          <td
+                            title={`${order}棒 ${player.name}`}
+                            className="sticky left-[36px] z-10 bg-white group-hover:bg-slate-50 py-2 pr-2 pl-1 font-semibold text-slate-900 whitespace-nowrap max-w-[112px] truncate border-r border-slate-100"
+                          >
+                            {player.name}
+                          </td>
+                          {Array.from({ length: inningCount }, (_, i) => {
+                            const inningNum = i + 1;
+                            const cellPas = teamPas.filter(
+                              (p) =>
+                                p.battingOrder === order &&
+                                p.inning === inningNum
+                            );
+                            return (
+                              <td
+                                key={inningNum}
+                                className="py-1.5 px-1 text-center align-middle"
+                              >
+                                {cellPas.length > 0 ? (
+                                  <div className="inline-flex flex-wrap items-center justify-center gap-0.5">
+                                    {cellPas.map(renderPaTag)}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-200 select-none">
+                                    —
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })}
       </section>
 
       {/* Full Play-by-Play History */}
