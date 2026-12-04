@@ -159,11 +159,18 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                 >
                   客·{game.awayTeamName}
                 </td>
-                {Array.from({ length: displayInnings }, (_, i) => (
-                  <td key={i} className="py-2 sm:py-3 px-0.5 sm:px-2 text-center text-slate-700">
-                    {game.awayInningScores[i] ?? 0}
-                  </td>
-                ))}
+                {Array.from({ length: displayInnings }, (_, i) => {
+                  const inningNum = i + 1;
+                  const isAwayStarted =
+                    inningNum <= game.inning ||
+                    (game.awayInningScores[i] ?? 0) > 0 ||
+                    pas.some((p) => p.teamSide === 'away' && p.inning === inningNum);
+                  return (
+                    <td key={i} className="py-2 sm:py-3 px-0.5 sm:px-2 text-center text-slate-700">
+                      {isAwayStarted ? (game.awayInningScores[i] ?? 0) : ''}
+                    </td>
+                  );
+                })}
                 <td className="py-2 sm:py-3 px-1 sm:px-3 text-center font-bold text-slate-950 bg-slate-50 border-l border-slate-200">
                   {awayTotal}
                 </td>
@@ -178,11 +185,19 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                 >
                   主·{game.homeTeamName}
                 </td>
-                {Array.from({ length: displayInnings }, (_, i) => (
-                  <td key={i} className="py-2 sm:py-3 px-0.5 sm:px-2 text-center text-slate-700">
-                    {game.homeInningScores[i] ?? 0}
-                  </td>
-                ))}
+                {Array.from({ length: displayInnings }, (_, i) => {
+                  const inningNum = i + 1;
+                  const isHomeStarted =
+                    inningNum < game.inning ||
+                    (inningNum === game.inning && game.half === 'bottom') ||
+                    (game.homeInningScores[i] ?? 0) > 0 ||
+                    pas.some((p) => p.teamSide === 'home' && p.inning === inningNum);
+                  return (
+                    <td key={i} className="py-2 sm:py-3 px-0.5 sm:px-2 text-center text-slate-700">
+                      {isHomeStarted ? (game.homeInningScores[i] ?? 0) : ''}
+                    </td>
+                  );
+                })}
                 <td className="py-2 sm:py-3 px-1 sm:px-3 text-center font-bold text-slate-950 bg-slate-50 border-l border-slate-200">
                   {homeTotal}
                 </td>
@@ -366,7 +381,7 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
               <span
                 key={pa.id}
                 title={fullDetail}
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[11px] sm:text-xs font-bold leading-tight whitespace-nowrap ${styleClass}`}
+                className={`inline-flex items-center px-1 py-[1px] rounded border text-[11px] sm:text-xs font-bold leading-tight whitespace-nowrap ${styleClass}`}
               >
                 {formatPaShortResult(pa)}
               </span>
@@ -376,7 +391,7 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
           return (
             <div
               key={teamBlock.side}
-              className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-3"
+              className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-5 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-bold text-slate-900">
@@ -388,19 +403,19 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-xs sm:text-sm border-collapse">
+                <table className="w-full text-[11px] sm:text-xs border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 text-[11px] sm:text-xs text-slate-500">
-                      <th className="sticky left-0 z-10 bg-white py-2 px-1.5 w-9 min-w-[36px] text-center font-bold whitespace-nowrap">
+                    <tr className="border-b border-slate-200 text-[10px] sm:text-xs text-slate-500">
+                      <th className="sticky left-0 z-10 bg-white py-1.5 px-1 w-7 min-w-[28px] text-center font-bold whitespace-nowrap">
                         棒次
                       </th>
-                      <th className="sticky left-[36px] z-10 bg-white py-2 pr-2 pl-1 min-w-[76px] text-left font-bold whitespace-nowrap border-r border-slate-100">
+                      <th className="sticky left-[28px] z-10 bg-white py-1.5 pr-1.5 pl-1 min-w-[58px] text-left font-bold whitespace-nowrap border-r border-slate-100">
                         球員
                       </th>
                       {Array.from({ length: inningCount }, (_, i) => (
                         <th
                           key={i}
-                          className="py-2 px-1.5 min-w-[48px] text-center font-mono-tabular font-semibold whitespace-nowrap"
+                          className="py-1.5 px-0.5 min-w-[30px] sm:min-w-[36px] text-center font-mono-tabular font-semibold whitespace-nowrap"
                         >
                           {i + 1}局
                         </th>
@@ -419,12 +434,12 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                       };
                       return (
                         <tr key={order} className="group hover:bg-slate-50">
-                          <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 py-2 px-1.5 text-center font-mono-tabular font-bold text-slate-500 whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 py-1.5 px-1 text-center font-mono-tabular font-bold text-slate-500 whitespace-nowrap">
                             {order}
                           </td>
                           <td
                             title={`${order}棒 ${player.name}`}
-                            className="sticky left-[36px] z-10 bg-white group-hover:bg-slate-50 py-2 pr-2 pl-1 font-semibold text-slate-900 whitespace-nowrap max-w-[112px] truncate border-r border-slate-100"
+                            className="sticky left-[28px] z-10 bg-white group-hover:bg-slate-50 py-1.5 pr-1.5 pl-1 font-semibold text-slate-900 whitespace-nowrap max-w-[84px] sm:max-w-[112px] truncate border-r border-slate-100"
                           >
                             {player.name}
                           </td>
@@ -438,7 +453,7 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                             return (
                               <td
                                 key={inningNum}
-                                className="py-1.5 px-1 text-center align-middle"
+                                className="py-1 px-0.5 text-center align-middle"
                               >
                                 {cellPas.length > 0 ? (
                                   <div className="inline-flex flex-wrap items-center justify-center gap-0.5">
@@ -488,7 +503,6 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                   className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-sm"
                 >
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono-tabular text-xs text-slate-400">#{pa.seq}</span>
                     <span className="font-semibold text-slate-800">
                       {formatInningLabel(pa.inning)}
                       {pa.half === 'top' ? '上' : '下'}
