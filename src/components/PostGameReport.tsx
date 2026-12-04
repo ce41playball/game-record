@@ -7,6 +7,7 @@ import {
   formatHalfInning,
   formatInningLabel,
   formatPaShortResult,
+  partitionSlotPlateAppearances,
   RESULT_META_MAP,
   sumScores,
 } from '../lib/baseballEngine';
@@ -25,13 +26,48 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [finishing, setFinishing] = useState(false);
 
-  const awayStats = computeTeamStats(game.awayLineup, pas, 'away');
-  const homeStats = computeTeamStats(game.homeLineup, pas, 'home');
+  const awayStats = computeTeamStats(game.awayLineup, pas, 'away', { includeSubstitutes: true });
+  const homeStats = computeTeamStats(game.homeLineup, pas, 'home', { includeSubstitutes: true });
   const activeStats = selectedTeam === 'away' ? awayStats : homeStats;
 
   const displayInnings = Math.max(9, game.inning);
   const awayTotal = sumScores(game.awayInningScores);
   const homeTotal = sumScores(game.homeInningScores);
+
+  const substitutePaIds = new Set<string>();
+  for (const [side, lineup] of [
+    ['away', game.awayLineup] as const,
+    ['home', game.homeLineup] as const,
+  ]) {
+    const sidePas = pas.filter((p) => p.teamSide === side);
+    for (const slot of lineup) {
+      const slotPas = sidePas.filter((p) => p.battingOrder === slot.order);
+      const parts = partitionSlotPlateAppearances(slot, slotPas);
+      for (const part of parts) {
+        if (part.isSubstitute) {
+          for (const p of part.pas) {
+            if (
+              (part.enteredAfterSeq === undefined || p.seq > part.enteredAfterSeq) &&
+              (part.enteredInning === undefined || p.inning >= part.enteredInning)
+            ) {
+              substitutePaIds.add(p.id);
+            }
+          }
+        } else if (slot.position === '代打' && (slot.previousPlayers?.length ?? 0) === 0) {
+          for (const p of part.pas) {
+            if (
+              p.batterName === slot.name &&
+              p.batterNumber === slot.number &&
+              (slot.enteredAfterSeq === undefined || p.seq > slot.enteredAfterSeq) &&
+              (slot.enteredInning === undefined || p.inning >= slot.enteredInning)
+            ) {
+              substitutePaIds.add(p.id);
+            }
+          }
+        }
+      }
+    }
+  }
 
   function handleExportCsv() {
     downloadGameCsv(game, pas);
@@ -267,18 +303,25 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {activeStats.rows.map((r) => (
-                <tr key={r.order} className="hover:bg-slate-50">
+              {activeStats.rows.map((r, rIdx) => (
+                <tr
+                  key={`${r.order}-${rIdx}`}
+                  className={r.isSubstitute ? 'bg-amber-50/30 hover:bg-amber-50/60' : 'hover:bg-slate-50'}
+                >
                   <td
                     title={`${r.order}棒 ${r.position || '未設定守位'} ${r.name}`}
                     className="py-2 sm:py-2.5 pr-1 sm:pr-3 font-sans whitespace-nowrap truncate"
                   >
                     <span className="font-mono-tabular text-slate-400 mr-1">
-                      {r.order}棒
+                      {r.isSubstitute ? `↳${r.order}棒` : `${r.order}棒`}
                     </span>
                     <span
                       className={`inline-block min-w-[1.25rem] sm:min-w-[1.5rem] text-center text-[10px] sm:text-xs font-semibold mr-1 ${
-                        r.position ? 'text-emerald-700' : 'text-slate-300'
+                        r.position === '代打'
+                          ? 'text-amber-700'
+                          : r.position
+                          ? 'text-emerald-700'
+                          : 'text-slate-300'
                       }`}
                     >
                       {r.position || '—'}
@@ -432,24 +475,29 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                         name: `${order}棒`,
                         number: '',
                       };
-                      return (
-                        <tr key={order} className="group hover:bg-slate-50">
+                      const slotPas = teamPas.filter((p) => p.battingOrder === order);
+                      const partitions = partitionSlotPlateAppearances(player, slotPas);
+                      return partitions.map((part, partIdx) => (
+                        <tr
+                          key={`${order}-${partIdx}`}
+                          className={`group ${
+                            part.isSubstitute
+                              ? 'bg-amber-50/30 hover:bg-amber-50/60'
+                              : 'hover:bg-slate-50'
+                          }`}
+                        >
                           <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 py-1.5 px-1 text-center font-mono-tabular font-bold text-slate-500 whitespace-nowrap">
-                            {order}
+                            {partIdx === 0 ? order : '代'}
                           </td>
                           <td
-                            title={`${order}棒 ${player.name}`}
+                            title={`${order}棒 ${part.name}`}
                             className="sticky left-[28px] z-10 bg-white group-hover:bg-slate-50 py-1.5 pr-1.5 pl-1 font-semibold text-slate-900 whitespace-nowrap max-w-[84px] sm:max-w-[112px] truncate border-r border-slate-100"
                           >
-                            {player.name}
+                            {part.name}
                           </td>
                           {Array.from({ length: inningCount }, (_, i) => {
                             const inningNum = i + 1;
-                            const cellPas = teamPas.filter(
-                              (p) =>
-                                p.battingOrder === order &&
-                                p.inning === inningNum
-                            );
+                            const cellPas = part.pas.filter((p) => p.inning === inningNum);
                             return (
                               <td
                                 key={inningNum}
@@ -468,7 +516,7 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                             );
                           })}
                         </tr>
-                      );
+                      ));
                     })}
                   </tbody>
                 </table>
@@ -513,7 +561,11 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                     </span>
                     <span className="text-slate-400">·</span>
                     <span className="font-semibold text-slate-900">
-                      {pa.battingOrder}棒 {pa.batterName}
+                      {pa.battingOrder}棒
+                      {substitutePaIds.has(pa.id) && (
+                        <span className="text-amber-700 font-bold ml-1">代打</span>
+                      )}{' '}
+                      {pa.batterName}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-xs sm:text-sm">

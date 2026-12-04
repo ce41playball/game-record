@@ -44,12 +44,34 @@ function getTimestampMillis(ts: unknown): number {
 }
 
 function sanitizeLineup(lineup: PlayerSlot[]): PlayerSlot[] {
-  return lineup.slice(0, 30).map((p, idx) => ({
-    order: idx + 1,
-    name: (p.name || `${idx + 1}棒`).trim().slice(0, 40) || `${idx + 1}棒`,
-    number: (p.number || '').trim().slice(0, 10),
-    position: (p.position || '').trim().slice(0, 12),
-  }));
+  return lineup.slice(0, 30).map((p, idx) => {
+    const cleanPrev = Array.isArray(p.previousPlayers)
+      ? p.previousPlayers.slice(0, 10).map((prev) => ({
+          name: (prev.name || `${idx + 1}棒`).trim().slice(0, 40) || `${idx + 1}棒`,
+          number: (prev.number || '').trim().slice(0, 10),
+          position: (prev.position || '').trim().slice(0, 12),
+          ...(typeof prev.enteredInning === 'number' && Number.isFinite(prev.enteredInning)
+            ? { enteredInning: Math.max(1, Math.min(20, Math.trunc(prev.enteredInning))) }
+            : {}),
+          ...(typeof prev.enteredAfterSeq === 'number' && Number.isFinite(prev.enteredAfterSeq)
+            ? { enteredAfterSeq: Math.max(0, Math.min(500, Math.trunc(prev.enteredAfterSeq))) }
+            : {}),
+        }))
+      : [];
+    return {
+      order: idx + 1,
+      name: (p.name || `${idx + 1}棒`).trim().slice(0, 40) || `${idx + 1}棒`,
+      number: (p.number || '').trim().slice(0, 10),
+      position: (p.position || '').trim().slice(0, 12),
+      ...(typeof p.enteredInning === 'number' && Number.isFinite(p.enteredInning)
+        ? { enteredInning: Math.max(1, Math.min(20, Math.trunc(p.enteredInning))) }
+        : {}),
+      ...(typeof p.enteredAfterSeq === 'number' && Number.isFinite(p.enteredAfterSeq)
+        ? { enteredAfterSeq: Math.max(0, Math.min(500, Math.trunc(p.enteredAfterSeq))) }
+        : {}),
+      ...(cleanPrev.length > 0 ? { previousPlayers: cleanPrev } : {}),
+    };
+  });
 }
 
 export function subscribeUserGames(

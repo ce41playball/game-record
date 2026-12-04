@@ -400,114 +400,238 @@ export function sumScores(scores: number[]): number {
   return scores.reduce((acc, v) => acc + (Number.isFinite(v) ? v : 0), 0);
 }
 
+export interface SlotPlayerPartition {
+  name: string;
+  number: string;
+  position: string;
+  isSubstitute: boolean;
+  enteredInning?: number;
+  enteredAfterSeq?: number;
+  pas: PlateAppearanceDoc[];
+}
+
+export function partitionSlotPlateAppearances(
+  player: PlayerSlot,
+  slotPas: PlateAppearanceDoc[]
+): SlotPlayerPartition[] {
+  const prevList = player.previousPlayers ?? [];
+  if (prevList.length === 0) {
+    return [
+      {
+        name: player.name,
+        number: player.number,
+        position: player.position ?? '',
+        isSubstitute: false,
+        enteredInning: player.enteredInning,
+        enteredAfterSeq: player.enteredAfterSeq,
+        pas: slotPas,
+      },
+    ];
+  }
+
+  const entries: SlotPlayerPartition[] = [
+    ...prevList.map((prev, idx) => ({
+      name: prev.name,
+      number: prev.number,
+      position: prev.position ?? '',
+      isSubstitute: idx > 0,
+      enteredInning: prev.enteredInning,
+      enteredAfterSeq: prev.enteredAfterSeq,
+      pas: [] as PlateAppearanceDoc[],
+    })),
+    {
+      name: player.name,
+      number: player.number,
+      position: player.position ?? '代打',
+      isSubstitute: true,
+      enteredInning: player.enteredInning,
+      enteredAfterSeq: player.enteredAfterSeq,
+      pas: [] as PlateAppearanceDoc[],
+    },
+  ];
+
+  const isEligible = (entry: SlotPlayerPartition, pa: PlateAppearanceDoc) =>
+    (entry.enteredAfterSeq === undefined || pa.seq > entry.enteredAfterSeq) &&
+    (entry.enteredInning === undefined || pa.inning >= entry.enteredInning);
+
+  for (const pa of slotPas) {
+    let targetIdx = entries.findIndex(
+      (e) =>
+        isEligible(e, pa) &&
+        e.name === pa.batterName &&
+        e.number === pa.batterNumber
+    );
+    if (targetIdx === -1) {
+      targetIdx = entries.findIndex((e) => isEligible(e, pa) && e.name === pa.batterName);
+    }
+    if (targetIdx === -1) {
+      targetIdx = 0;
+    }
+    entries[targetIdx].pas.push(pa);
+  }
+
+  return entries;
+}
+
+function buildStatsRow(
+  order: number,
+  name: string,
+  number: string,
+  position: string,
+  playerPas: PlateAppearanceDoc[],
+  isSubstitute: boolean
+): BatterStatsRow {
+  let pa = 0;
+  let ab = 0;
+  let singles = 0;
+  let doubles = 0;
+  let triples = 0;
+  let hr = 0;
+  let rbi = 0;
+  let r = 0;
+  let bb = 0;
+  let hbp = 0;
+  let so = 0;
+  let sf = 0;
+  let sh = 0;
+  let dp = 0;
+  let errors = 0;
+
+  for (const item of playerPas) {
+    pa += 1;
+    const meta = RESULT_META_MAP[item.result];
+    if (meta?.isAtBat) ab += 1;
+    rbi += item.rbi;
+    if (item.result === 'HR') {
+      r += 1;
+    }
+
+    switch (item.result) {
+      case '1B':
+        singles += 1;
+        break;
+      case '2B':
+        doubles += 1;
+        break;
+      case '3B':
+        triples += 1;
+        break;
+      case 'HR':
+        hr += 1;
+        break;
+      case 'BB':
+      case 'IBB':
+        bb += 1;
+        break;
+      case 'HBP':
+        hbp += 1;
+        break;
+      case 'SO':
+        so += 1;
+        break;
+      case 'SF':
+        sf += 1;
+        break;
+      case 'SH':
+        sh += 1;
+        break;
+      case 'DP':
+        dp += 1;
+        break;
+      case 'E':
+        errors += 1;
+        break;
+    }
+  }
+
+  const h = singles + doubles + triples + hr;
+  const tb = singles + doubles * 2 + triples * 3 + hr * 4;
+  const avg = ab > 0 ? h / ab : 0;
+  const obpDenom = ab + bb + hbp + sf;
+  const obp = obpDenom > 0 ? (h + bb + hbp) / obpDenom : 0;
+  const slg = ab > 0 ? tb / ab : 0;
+  const ops = obp + slg;
+
+  return {
+    order,
+    name,
+    number,
+    position,
+    isSubstitute,
+    pa,
+    ab,
+    h,
+    singles,
+    doubles,
+    triples,
+    hr,
+    rbi,
+    r,
+    bb,
+    hbp,
+    so,
+    sf,
+    sh,
+    dp,
+    errors,
+    avg,
+    obp,
+    slg,
+    ops,
+  };
+}
+
 export function computeTeamStats(
   lineup: PlayerSlot[],
   pas: PlateAppearanceDoc[],
-  teamSide: TeamSide
+  teamSide: TeamSide,
+  options?: { includeSubstitutes?: boolean; currentBatterOnly?: boolean }
 ): { rows: BatterStatsRow[]; totals: BatterStatsRow } {
   const teamPas = pas.filter((p) => p.teamSide === teamSide);
+  const rows: BatterStatsRow[] = [];
 
-  const rows: BatterStatsRow[] = lineup.map((player) => {
-    const playerPas = teamPas.filter((p) => p.battingOrder === player.order);
-    let pa = 0;
-    let ab = 0;
-    let singles = 0;
-    let doubles = 0;
-    let triples = 0;
-    let hr = 0;
-    let rbi = 0;
-    let r = 0;
-    let bb = 0;
-    let hbp = 0;
-    let so = 0;
-    let sf = 0;
-    let sh = 0;
-    let dp = 0;
-    let errors = 0;
-
-    for (const item of playerPas) {
-      pa += 1;
-      const meta = RESULT_META_MAP[item.result];
-      if (meta?.isAtBat) ab += 1;
-      rbi += item.rbi;
-      // Credit HR runner with own run if runsScored >= 1, and track plate appearance runs
-      if (item.result === 'HR') {
-        r += 1;
+  for (const player of lineup) {
+    const slotPas = teamPas.filter((p) => p.battingOrder === player.order);
+    if (options?.includeSubstitutes) {
+      const partitions = partitionSlotPlateAppearances(player, slotPas);
+      for (const part of partitions) {
+        rows.push(
+          buildStatsRow(
+            player.order,
+            part.name,
+            part.number,
+            part.position,
+            part.pas,
+            part.isSubstitute
+          )
+        );
       }
-
-      switch (item.result) {
-        case '1B':
-          singles += 1;
-          break;
-        case '2B':
-          doubles += 1;
-          break;
-        case '3B':
-          triples += 1;
-          break;
-        case 'HR':
-          hr += 1;
-          break;
-        case 'BB':
-        case 'IBB':
-          bb += 1;
-          break;
-        case 'HBP':
-          hbp += 1;
-          break;
-        case 'SO':
-          so += 1;
-          break;
-        case 'SF':
-          sf += 1;
-          break;
-        case 'SH':
-          sh += 1;
-          break;
-        case 'DP':
-          dp += 1;
-          break;
-        case 'E':
-          errors += 1;
-          break;
-      }
+    } else if (options?.currentBatterOnly && (player.previousPlayers?.length ?? 0) > 0) {
+      const partitions = partitionSlotPlateAppearances(player, slotPas);
+      const currentPart = partitions[partitions.length - 1];
+      rows.push(
+        buildStatsRow(
+          player.order,
+          currentPart.name,
+          currentPart.number,
+          currentPart.position,
+          currentPart.pas,
+          currentPart.isSubstitute
+        )
+      );
+    } else {
+      rows.push(
+        buildStatsRow(
+          player.order,
+          player.name,
+          player.number,
+          player.position ?? '',
+          slotPas,
+          false
+        )
+      );
     }
-
-    const h = singles + doubles + triples + hr;
-    const tb = singles + doubles * 2 + triples * 3 + hr * 4;
-    const avg = ab > 0 ? h / ab : 0;
-    const obpDenom = ab + bb + hbp + sf;
-    const obp = obpDenom > 0 ? (h + bb + hbp) / obpDenom : 0;
-    const slg = ab > 0 ? tb / ab : 0;
-    const ops = obp + slg;
-
-    return {
-      order: player.order,
-      name: player.name,
-      number: player.number,
-      position: player.position ?? '',
-      pa,
-      ab,
-      h,
-      singles,
-      doubles,
-      triples,
-      hr,
-      rbi,
-      r,
-      bb,
-      hbp,
-      so,
-      sf,
-      sh,
-      dp,
-      errors,
-      avg,
-      obp,
-      slg,
-      ops,
-    };
-  });
+  }
 
   const totals = rows.reduce<BatterStatsRow>(
     (acc, row) => ({

@@ -19,11 +19,22 @@ export type BattingResultCode =
   | 'SH'
   | 'DP';
 
-export interface PlayerSlot {
-  order: number; // 1..9
+export interface PlayerHistoryEntry {
   name: string;
   number: string;
   position?: string;
+  enteredInning?: number;
+  enteredAfterSeq?: number;
+}
+
+export interface PlayerSlot {
+  order: number; // 1..30
+  name: string;
+  number: string;
+  position?: string;
+  enteredInning?: number;
+  enteredAfterSeq?: number;
+  previousPlayers?: PlayerHistoryEntry[];
 }
 
 export interface BasesState {
@@ -90,6 +101,7 @@ export interface BatterStatsRow {
   name: string;
   number: string;
   position?: string;
+  isSubstitute?: boolean;
   pa: number;
   ab: number;
   h: number;

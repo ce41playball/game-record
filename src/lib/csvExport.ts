@@ -82,8 +82,8 @@ function statsRowsToCsv(teamName: string, rows: BatterStatsRow[], totals: Batter
 }
 
 export function buildGameCsvContent(game: GameDoc, pas: PlateAppearanceDoc[]): string {
-  const awayStats = computeTeamStats(game.awayLineup, pas, 'away');
-  const homeStats = computeTeamStats(game.homeLineup, pas, 'home');
+  const awayStats = computeTeamStats(game.awayLineup, pas, 'away', { includeSubstitutes: true });
+  const homeStats = computeTeamStats(game.homeLineup, pas, 'home', { includeSubstitutes: true });
   const displayInnings = Math.max(9, game.inning);
 
   const lines: string[] = [];
@@ -174,8 +174,8 @@ export function downloadGameCsv(game: GameDoc, pas: PlateAppearanceDoc[]): void 
 export function buildGameSummaryText(game: GameDoc, pas: PlateAppearanceDoc[]): string {
   const awayTotal = sumScores(game.awayInningScores);
   const homeTotal = sumScores(game.homeInningScores);
-  const awayStats = computeTeamStats(game.awayLineup, pas, 'away');
-  const homeStats = computeTeamStats(game.homeLineup, pas, 'home');
+  const awayStats = computeTeamStats(game.awayLineup, pas, 'away', { includeSubstitutes: true });
+  const homeStats = computeTeamStats(game.homeLineup, pas, 'home', { includeSubstitutes: true });
 
   const topHitters = [...awayStats.rows, ...homeStats.rows]
     .filter((r) => r.h > 0 || r.rbi > 0)

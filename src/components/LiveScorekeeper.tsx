@@ -81,6 +81,8 @@ export function LiveScorekeeper({
   });
   const [editBatterName, setEditBatterName] = useState('');
   const [editBatterNumber, setEditBatterNumber] = useState('');
+  const [pinchHitterName, setPinchHitterName] = useState('');
+  const [pinchHitterNumber, setPinchHitterNumber] = useState('');
   const [savingBatter, setSavingBatter] = useState(false);
 
   // Modal: Confirm Undo Last Plate Appearance
@@ -99,8 +101,8 @@ export function LiveScorekeeper({
 
   const awayTotal = sumScores(game.awayInningScores);
   const homeTotal = sumScores(game.homeInningScores);
-  const awayStats = computeTeamStats(game.awayLineup, pas, 'away');
-  const homeStats = computeTeamStats(game.homeLineup, pas, 'home');
+  const awayStats = computeTeamStats(game.awayLineup, pas, 'away', { currentBatterOnly: true });
+  const homeStats = computeTeamStats(game.homeLineup, pas, 'home', { currentBatterOnly: true });
 
   // Sync Block 4 state when game state changes
   useEffect(() => {
@@ -243,37 +245,55 @@ export function LiveScorekeeper({
     setEditTarget({ side, index });
     setEditBatterName(target.name);
     setEditBatterNumber(target.number);
+    setPinchHitterName('');
+    setPinchHitterNumber('');
     setShowBatterModal(true);
   }
 
   async function handleSaveTargetBatter() {
     if (isCompleted) return;
+    const trimmedPinchName = pinchHitterName.trim().slice(0, 40);
+    const trimmedPinchNumber = pinchHitterNumber.trim().slice(0, 10);
+    const hasPinchHitter = Boolean(trimmedPinchName || trimmedPinchNumber);
+    const resolvedPinchName =
+      trimmedPinchName || (trimmedPinchNumber ? `代打 #${trimmedPinchNumber}` : '');
+
     setSavingBatter(true);
     try {
+      const applySlotUpdate = (p: (typeof game.awayLineup)[number]) =>
+        hasPinchHitter
+          ? {
+              ...p,
+              previousPlayers: [
+                ...(p.previousPlayers ?? []),
+                {
+                  name: editBatterName.trim().slice(0, 40) || p.name,
+                  number: editBatterNumber.trim().slice(0, 10),
+                  position: p.position ?? '',
+                  ...(p.enteredInning !== undefined ? { enteredInning: p.enteredInning } : {}),
+                  ...(p.enteredAfterSeq !== undefined ? { enteredAfterSeq: p.enteredAfterSeq } : {}),
+                },
+              ],
+              name: resolvedPinchName,
+              number: trimmedPinchNumber,
+              position: '代打',
+              enteredInning: game.inning,
+              enteredAfterSeq: game.paCount,
+            }
+          : {
+              ...p,
+              name: editBatterName.trim().slice(0, 40) || p.name,
+              number: editBatterNumber.trim().slice(0, 10),
+            };
+
       const updatedAway =
         editTarget.side === 'away'
-          ? game.awayLineup.map((p, idx) =>
-              idx === editTarget.index
-                ? {
-                    ...p,
-                    name: editBatterName.trim().slice(0, 40) || p.name,
-                    number: editBatterNumber.trim().slice(0, 10),
-                  }
-                : p
-            )
+          ? game.awayLineup.map((p, idx) => (idx === editTarget.index ? applySlotUpdate(p) : p))
           : game.awayLineup;
 
       const updatedHome =
         editTarget.side === 'home'
-          ? game.homeLineup.map((p, idx) =>
-              idx === editTarget.index
-                ? {
-                    ...p,
-                    name: editBatterName.trim().slice(0, 40) || p.name,
-                    number: editBatterNumber.trim().slice(0, 10),
-                  }
-                : p
-            )
+          ? game.homeLineup.map((p, idx) => (idx === editTarget.index ? applySlotUpdate(p) : p))
           : game.homeLineup;
 
       await updateGameTeamsAndLineups(
@@ -286,7 +306,13 @@ export function LiveScorekeeper({
       );
       setShowBatterModal(false);
       const teamLabel = editTarget.side === 'away' ? game.awayTeamName : game.homeTeamName;
-      onNotify(`已更新 ${teamLabel} 第 ${editTarget.index + 1} 棒球員資料`);
+      if (hasPinchHitter) {
+        onNotify(
+          `已安排代打 ${resolvedPinchName}${trimmedPinchNumber ? ` #${trimmedPinchNumber}` : ''} 接替 ${teamLabel} 第 ${editTarget.index + 1} 棒`
+        );
+      } else {
+        onNotify(`已更新 ${teamLabel} 第 ${editTarget.index + 1} 棒球員資料`);
+      }
     } finally {
       setSavingBatter(false);
     }
@@ -495,7 +521,31 @@ export function LiveScorekeeper({
                               : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
                           } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
                         >
-                          <span className="text-xs sm:text-sm truncate">{awayPlayer.name}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1 min-w-0">
+                              {awayPlayer.position === '代打' && (
+                                <span
+                                  className={`px-1 py-0.5 rounded text-[10px] font-bold leading-none shrink-0 ${
+                                    isAwayCurrent
+                                      ? 'bg-amber-300 text-slate-950'
+                                      : 'bg-amber-100 text-amber-900'
+                                  }`}
+                                >
+                                  代
+                                </span>
+                              )}
+                              <span className="text-xs sm:text-sm truncate">{awayPlayer.name}</span>
+                            </span>
+                            {awayPlayer.previousPlayers && awayPlayer.previousPlayers.length > 0 && (
+                              <span
+                                className={`block text-[10px] leading-tight truncate mt-0.5 font-normal ${
+                                  isAwayCurrent ? 'text-emerald-100' : 'text-slate-500'
+                                }`}
+                              >
+                                原：{awayPlayer.previousPlayers.map((p) => p.name).join(' → ')}
+                              </span>
+                            )}
+                          </span>
                           <span
                             className={`font-mono-tabular text-[11px] shrink-0 ${
                               isAwayCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'
@@ -544,7 +594,31 @@ export function LiveScorekeeper({
                           >
                             {homeAbH}
                           </span>
-                          <span className="text-xs sm:text-sm truncate">{homePlayer.name}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center justify-end gap-1 min-w-0">
+                              <span className="text-xs sm:text-sm truncate">{homePlayer.name}</span>
+                              {homePlayer.position === '代打' && (
+                                <span
+                                  className={`px-1 py-0.5 rounded text-[10px] font-bold leading-none shrink-0 ${
+                                    isHomeCurrent
+                                      ? 'bg-amber-300 text-slate-950'
+                                      : 'bg-amber-100 text-amber-900'
+                                  }`}
+                                >
+                                  代
+                                </span>
+                              )}
+                            </span>
+                            {homePlayer.previousPlayers && homePlayer.previousPlayers.length > 0 && (
+                              <span
+                                className={`block text-[10px] leading-tight truncate mt-0.5 font-normal ${
+                                  isHomeCurrent ? 'text-emerald-100' : 'text-slate-500'
+                                }`}
+                              >
+                                原：{homePlayer.previousPlayers.map((p) => p.name).join(' → ')}
+                              </span>
+                            )}
+                          </span>
                         </button>
                       ) : (
                         <div className="min-h-[42px] px-2.5 py-1.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 flex items-center justify-end text-xs text-slate-300">
@@ -1154,35 +1228,78 @@ export function LiveScorekeeper({
               </button>
             </div>
 
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">球員姓名</span>
-              <input
-                type="text"
-                maxLength={40}
-                value={editBatterName}
-                onChange={(e) => setEditBatterName(e.target.value)}
-                className="w-full min-h-[48px] px-3 rounded-xl border border-slate-300 text-base font-medium text-slate-900 focus:outline-none focus:border-emerald-700"
-              />
-            </label>
+            <div className="grid grid-cols-3 gap-2.5">
+              <label className="col-span-2 block space-y-1.5">
+                <span className="text-xs font-semibold text-slate-700">球員姓名</span>
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={editBatterName}
+                  onChange={(e) => setEditBatterName(e.target.value)}
+                  className="w-full min-h-[48px] px-3 rounded-xl border border-slate-300 text-base font-medium text-slate-900 focus:outline-none focus:border-emerald-700"
+                />
+              </label>
 
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">背號</span>
-              <input
-                type="text"
-                maxLength={10}
-                value={editBatterNumber}
-                onChange={(e) => setEditBatterNumber(e.target.value)}
-                className="w-full min-h-[48px] px-3 rounded-xl border border-slate-300 text-base font-mono-tabular text-slate-900 focus:outline-none focus:border-emerald-700"
-              />
-            </label>
+              <label className="col-span-1 block space-y-1.5">
+                <span className="text-xs font-semibold text-slate-700">背號</span>
+                <input
+                  type="text"
+                  maxLength={10}
+                  value={editBatterNumber}
+                  onChange={(e) => setEditBatterNumber(e.target.value)}
+                  className="w-full min-h-[48px] px-3 rounded-xl border border-slate-300 text-base font-mono-tabular text-slate-900 focus:outline-none focus:border-emerald-700"
+                />
+              </label>
+            </div>
+
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-amber-800">代打換人（選填）</span>
+                <span className="text-[11px] text-slate-500">輸入後將由代打接替此棒次</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <label className="col-span-2 block space-y-1.5">
+                  <span className="text-xs font-semibold text-slate-700">代打球員姓名</span>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    placeholder="輸入代打姓名"
+                    value={pinchHitterName}
+                    onChange={(e) => setPinchHitterName(e.target.value)}
+                    className="w-full min-h-[48px] px-3 rounded-xl border border-amber-300 bg-amber-50/40 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-600 focus:bg-white"
+                  />
+                </label>
+
+                <label className="col-span-1 block space-y-1.5">
+                  <span className="text-xs font-semibold text-slate-700">代打背號</span>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    placeholder="背號"
+                    value={pinchHitterNumber}
+                    onChange={(e) => setPinchHitterNumber(e.target.value)}
+                    className="w-full min-h-[48px] px-3 rounded-xl border border-amber-300 bg-amber-50/40 text-base font-mono-tabular text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-600 focus:bg-white"
+                  />
+                </label>
+              </div>
+            </div>
 
             <button
               type="button"
               disabled={savingBatter}
               onClick={handleSaveTargetBatter}
-              className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm cursor-pointer disabled:opacity-50"
+              className={`w-full min-h-[48px] rounded-xl font-bold text-sm cursor-pointer disabled:opacity-50 transition-colors ${
+                pinchHitterName.trim() || pinchHitterNumber.trim()
+                  ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                  : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+              }`}
             >
-              {savingBatter ? '儲存中...' : '儲存球員資料'}
+              {savingBatter
+                ? '儲存中...'
+                : pinchHitterName.trim() || pinchHitterNumber.trim()
+                ? '確認代打上場'
+                : '儲存球員資料'}
             </button>
           </div>
         </div>
