@@ -83,6 +83,9 @@ export function LiveScorekeeper({
   const [editBatterNumber, setEditBatterNumber] = useState('');
   const [savingBatter, setSavingBatter] = useState(false);
 
+  // Modal: Confirm Undo Last Plate Appearance
+  const [showUndoModal, setShowUndoModal] = useState(false);
+
   const isCompleted = game.status === 'completed';
   const activeSide: TeamSide = game.half === 'top' ? 'away' : 'home';
   const activeLineup = activeSide === 'away' ? game.awayLineup : game.homeLineup;
@@ -294,6 +297,7 @@ export function LiveScorekeeper({
   const reachOptions = BATTING_RESULTS.filter((r) => r.category === 'reach');
   const outOptions = BATTING_RESULTS.filter((r) => r.category === 'out');
   const recentPas = [...pas].reverse().slice(0, 6);
+  const lastPa = pas.length > 0 ? pas[pas.length - 1] : null;
 
   return (
     <div className="space-y-5">
@@ -965,7 +969,7 @@ export function LiveScorekeeper({
               {pas.length > 0 && !isCompleted && (
                 <button
                   type="button"
-                  onClick={handleUndo}
+                  onClick={() => setShowUndoModal(true)}
                   disabled={undoing}
                   className="lg:hidden min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50"
                 >
@@ -1180,6 +1184,70 @@ export function LiveScorekeeper({
             >
               {savingBatter ? '儲存中...' : '儲存球員資料'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 3: Confirm Undo Last Plate Appearance */}
+      {showUndoModal && lastPa && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="確認撤銷上一筆打席"
+        >
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-4 border border-slate-200">
+            <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto sm:hidden" />
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">確認撤銷上一筆記錄？</h3>
+              <button
+                type="button"
+                disabled={undoing}
+                onClick={() => setShowUndoModal(false)}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+                aria-label="關閉"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-1">
+              <p className="text-sm font-bold text-slate-900">
+                {formatInningLabel(lastPa.inning)}
+                {lastPa.half === 'top' ? '上' : '下'} · {lastPa.battingOrder}棒 {lastPa.batterName}
+              </p>
+              <p className="text-xs font-semibold text-amber-900">
+                結果：{RESULT_META_MAP[lastPa.result]?.label ?? lastPa.result}
+                {lastPa.runsScored > 0 ? ` · ${lastPa.runsScored} 得分` : ''}
+                {lastPa.outsRecorded > 0 ? ` · ${lastPa.outsRecorded} 出局` : ''}
+              </p>
+            </div>
+
+            <p className="text-xs text-slate-600">
+              確定要撤銷此筆打席記錄嗎？撤銷後將刪除該筆打席並還原局數、出局數與壘包狀況。
+            </p>
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                disabled={undoing}
+                onClick={() => setShowUndoModal(false)}
+                className="min-h-[48px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm cursor-pointer disabled:opacity-50"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={undoing}
+                onClick={async () => {
+                  await handleUndo();
+                  setShowUndoModal(false);
+                }}
+                className="min-h-[48px] rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm cursor-pointer disabled:opacity-50"
+              >
+                {undoing ? '撤銷中...' : '確認撤銷'}
+              </button>
+            </div>
           </div>
         </div>
       )}
