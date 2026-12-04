@@ -366,6 +366,24 @@ export function LiveScorekeeper({
                     {game.half === 'top' ? '上' : '下'}
                   </span>
                 </div>
+                <div
+                  className="mt-1 flex items-center justify-center gap-1.5"
+                  aria-label={`目前 ${game.outs} 出局`}
+                >
+                  {[0, 1, 2].map((idx) => {
+                    const isOut = idx < game.outs;
+                    return (
+                      <span
+                        key={idx}
+                        className={`inline-block w-2.5 h-2.5 rounded-full border-[1.5px] transition-colors ${
+                          isOut
+                            ? 'bg-orange-700 border-orange-700'
+                            : 'bg-transparent border-slate-400'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
               </button>
 
               <div
@@ -645,7 +663,7 @@ export function LiveScorekeeper({
             <div className="space-y-1.5">
               <p className="text-[11px] font-bold text-amber-800">保送與上壘</p>
               <div className="grid grid-cols-4 gap-1.5">
-                {reachOptions.map((opt) => {
+                {reachOptions.map((opt, idx) => {
                   const active = selectedResult === opt.code;
                   return (
                     <button
@@ -654,6 +672,8 @@ export function LiveScorekeeper({
                       disabled={isCompleted}
                       onClick={() => handleSelectResult(opt.code)}
                       className={`min-h-[42px] px-1.5 py-1.5 rounded-lg border text-center transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                        idx === 3 ? 'col-start-1 ' : ''
+                      }${
                         active
                           ? 'bg-amber-500 border-amber-700 text-slate-950'
                           : 'bg-amber-50/50 border-amber-200 text-slate-900 hover:border-amber-600'

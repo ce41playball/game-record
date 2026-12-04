@@ -26,17 +26,17 @@ export const BATTING_RESULTS: BattingResultOption[] = [
   { code: 'HR', label: '全壘打', shortLabel: '全壘打', category: 'hit', isHit: true, isAtBat: true },
 
   { code: 'BB', label: '四壞球', shortLabel: '四壞', category: 'reach', isHit: false, isAtBat: false },
-  { code: 'HBP', label: '觸身球', shortLabel: '觸身', category: 'reach', isHit: false, isAtBat: false },
-  { code: 'IBB', label: '故意四壞', shortLabel: '故四', category: 'reach', isHit: false, isAtBat: false },
   { code: 'E', label: '失誤上壘', shortLabel: '失誤', category: 'reach', isHit: false, isAtBat: true },
   { code: 'FC', label: '野手選擇', shortLabel: '野選', category: 'reach', isHit: false, isAtBat: true },
+  { code: 'HBP', label: '觸身球', shortLabel: '觸身', category: 'reach', isHit: false, isAtBat: false },
+  { code: 'IBB', label: '故意四壞', shortLabel: '故四', category: 'reach', isHit: false, isAtBat: false },
 
   { code: 'SO', label: '三振出局', shortLabel: '三振', category: 'out', isHit: false, isAtBat: true },
   { code: 'GO', label: '滾地出局', shortLabel: '滾地', category: 'out', isHit: false, isAtBat: true },
   { code: 'FO', label: '飛球出局', shortLabel: '飛球', category: 'out', isHit: false, isAtBat: true },
+  { code: 'DP', label: '雙殺打', shortLabel: '雙殺', category: 'out', isHit: false, isAtBat: true },
   { code: 'SF', label: '高飛犧牲', shortLabel: '高飛犧', category: 'out', isHit: false, isAtBat: false },
   { code: 'SH', label: '犧牲觸擊', shortLabel: '觸擊犧', category: 'out', isHit: false, isAtBat: false },
-  { code: 'DP', label: '雙殺打', shortLabel: '雙殺', category: 'out', isHit: false, isAtBat: true },
 ];
 
 export const RESULT_META_MAP: Record<BattingResultCode, BattingResultOption> = Object.fromEntries(
