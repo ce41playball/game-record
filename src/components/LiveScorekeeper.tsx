@@ -257,6 +257,7 @@ export function LiveScorekeeper({
     game.bases.first ? 1 : 0
   }${game.bases.second ? 1 : 0}${game.bases.third ? 1 : 0}`;
   const prevPlayKeyRef = useRef<string>(playStateKey);
+  const isSubmittingPlayRef = useRef<boolean>(false);
   const prevHalfContextRef = useRef<{ id: string; inning: number; half: HalfInning }>({
     id: game.id,
     inning: game.inning,
@@ -267,6 +268,14 @@ export function LiveScorekeeper({
   useEffect(() => {
     if (prevPlayKeyRef.current === playStateKey) return;
     prevPlayKeyRef.current = playStateKey;
+
+    if (isSubmittingPlayRef.current) {
+      setRbi(0);
+      setRunsScored(0);
+      setOutsRecorded(0);
+      setBasesAfter({ ...game.bases });
+      return;
+    }
 
     if (selectedResult) {
       const suggested = suggestPlayOutcome(selectedResult, game.bases, game.outs);
@@ -390,19 +399,39 @@ export function LiveScorekeeper({
 
   async function handleConfirmPlay() {
     if (!selectedResult || isCompleted || submitting) return;
+    const confirmedResult = selectedResult;
+    const confirmedBatter = activeBatter;
+    const confirmedBasesAfter: BasesState = { ...basesAfter };
+    const confirmedPreviewRunners: RunnerOverrides = {
+      ...(confirmedBasesAfter.first && previewBaseRunners.first
+        ? { first: previewBaseRunners.first }
+        : {}),
+      ...(confirmedBasesAfter.second && previewBaseRunners.second
+        ? { second: previewBaseRunners.second }
+        : {}),
+      ...(confirmedBasesAfter.third && previewBaseRunners.third
+        ? { third: previewBaseRunners.third }
+        : {}),
+    };
+
+    isSubmittingPlayRef.current = true;
     setSubmitting(true);
     try {
       const { inningChanged, newHalfInningLabel } = await recordPlateAppearance({
         game,
         uid,
-        result: selectedResult,
+        result: confirmedResult,
         hitDirection,
         hitType,
         rbi,
         runsScored,
         outsRecorded,
-        basesAfter,
+        basesAfter: confirmedBasesAfter,
       });
+
+      const nextBases: BasesState = inningChanged
+        ? { first: false, second: false, third: false }
+        : confirmedBasesAfter;
 
       if (inningChanged) {
         setBaseRunnerOverrides({});
@@ -411,22 +440,12 @@ export function LiveScorekeeper({
         savePlayDraft(game.id, null);
         onNotify(`三出局！已自動換為 ${newHalfInningLabel}`);
       } else {
-        const nextOverrides: RunnerOverrides = {};
-        if (basesAfter.first && previewBaseRunners.first) {
-          nextOverrides.first = previewBaseRunners.first;
-        }
-        if (basesAfter.second && previewBaseRunners.second) {
-          nextOverrides.second = previewBaseRunners.second;
-        }
-        if (basesAfter.third && previewBaseRunners.third) {
-          nextOverrides.third = previewBaseRunners.third;
-        }
-        setBaseRunnerOverrides(nextOverrides);
+        setBaseRunnerOverrides(confirmedPreviewRunners);
         setPreviewRunnerOverrides({});
-        saveRunnerOverrides(game.id, game.inning, game.half, nextOverrides);
+        saveRunnerOverrides(game.id, game.inning, game.half, confirmedPreviewRunners);
         savePlayDraft(game.id, null);
-        const label = RESULT_META_MAP[selectedResult]?.label ?? selectedResult;
-        onNotify(`已記錄 ${activeBatter.order}棒 ${activeBatter.name}：${label}`);
+        const label = RESULT_META_MAP[confirmedResult]?.label ?? confirmedResult;
+        onNotify(`已記錄 ${confirmedBatter.order}棒 ${confirmedBatter.name}：${label}`);
       }
       setSelectedResult(null);
       setHitDirection(null);
@@ -434,7 +453,9 @@ export function LiveScorekeeper({
       setRbi(0);
       setRunsScored(0);
       setOutsRecorded(0);
+      setBasesAfter(nextBases);
     } finally {
+      isSubmittingPlayRef.current = false;
       setSubmitting(false);
     }
   }
@@ -584,9 +605,24 @@ export function LiveScorekeeper({
   const editPrevPlayers = editTargetLineup[editTarget.index]?.previousPlayers ?? [];
   const inferredBaseRunners = inferCurrentBaseRunners(game, pas);
   const currentBaseRunners = {
-    first: game.bases.first ? (baseRunnerOverrides.first ?? inferredBaseRunners.first) : null,
-    second: game.bases.second ? (baseRunnerOverrides.second ?? inferredBaseRunners.second) : null,
-    third: game.bases.third ? (baseRunnerOverrides.third ?? inferredBaseRunners.third) : null,
+    first:
+      (game.bases.first
+        ? baseRunnerOverrides.first ?? inferredBaseRunners.first
+        : !selectedResult && basesAfter.first
+        ? baseRunnerOverrides.first ?? null
+        : null) ?? null,
+    second:
+      (game.bases.second
+        ? baseRunnerOverrides.second ?? inferredBaseRunners.second
+        : !selectedResult && basesAfter.second
+        ? baseRunnerOverrides.second ?? null
+        : null) ?? null,
+    third:
+      (game.bases.third
+        ? baseRunnerOverrides.third ?? inferredBaseRunners.third
+        : !selectedResult && basesAfter.third
+        ? baseRunnerOverrides.third ?? null
+        : null) ?? null,
   };
   const rawPreviewBaseRunners = selectedResult
     ? advanceBaseRunners(currentBaseRunners, selectedResult, activeBatter.name, basesAfter)
