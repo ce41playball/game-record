@@ -516,9 +516,28 @@ export function inferCurrentBaseRunners(
   const halfPas = pas.filter(
     (p) => p.inning === game.inning && p.half === game.half
   );
+  const activeLineup = game.half === 'top' ? game.awayLineup : game.homeLineup;
+  const resolvePinchRunnerName = (pa: PlateAppearanceDoc): string => {
+    const slot = activeLineup[pa.battingOrder - 1];
+    if (
+      slot &&
+      slot.position === '代跑' &&
+      slot.enteredInning === game.inning &&
+      slot.enteredAfterSeq !== undefined &&
+      slot.enteredAfterSeq >= pa.seq
+    ) {
+      return slot.name;
+    }
+    return pa.batterName;
+  };
   let runners: BaseRunners = { first: null, second: null, third: null };
   for (const pa of halfPas) {
-    runners = advanceBaseRunners(runners, pa.result, pa.batterName, pa.basesAfter);
+    runners = advanceBaseRunners(
+      runners,
+      pa.result,
+      resolvePinchRunnerName(pa),
+      pa.basesAfter
+    );
   }
   return {
     first: game.bases.first ? runners.first : null,

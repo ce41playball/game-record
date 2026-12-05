@@ -44,7 +44,7 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
       const slotPas = sidePas.filter((p) => p.battingOrder === slot.order);
       const parts = partitionSlotPlateAppearances(slot, slotPas);
       for (const part of parts) {
-        if (part.isSubstitute) {
+        if (part.isSubstitute && part.position !== '代跑') {
           for (const p of part.pas) {
             if (
               (part.enteredAfterSeq === undefined || p.seq > part.enteredAfterSeq) &&
@@ -317,7 +317,7 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                     </span>
                     <span
                       className={`inline-block min-w-[1.25rem] sm:min-w-[1.5rem] text-center text-[10px] sm:text-xs font-semibold mr-1 ${
-                        r.position === '代打'
+                        r.position === '代打' || r.position === '代跑'
                           ? 'text-amber-700'
                           : r.position
                           ? 'text-emerald-700'

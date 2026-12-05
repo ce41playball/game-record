@@ -7,7 +7,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   advanceBaseRunners,
   BATTING_RESULTS,
@@ -47,6 +47,125 @@ interface LiveScorekeeperProps {
   onNotify: (msg: string) => void;
 }
 
+type BaseKey = keyof BasesState;
+type RunnerOverrides = Partial<Record<BaseKey, string>>;
+
+interface StoredRunnerOverrides {
+  inning: number;
+  half: HalfInning;
+  overrides: RunnerOverrides;
+}
+
+interface StoredPlayDraft {
+  inning: number;
+  half: HalfInning;
+  paCount: number;
+  selectedResult: BattingResultCode | null;
+  hitDirection: HitDirection | null;
+  hitType: HitType | null;
+  rbi: number;
+  runsScored: number;
+  outsRecorded: number;
+  basesAfter: BasesState;
+  previewRunnerOverrides: RunnerOverrides;
+}
+
+const RUNNER_STORAGE_PREFIX = 'baseball_runner_overrides_';
+const DRAFT_STORAGE_PREFIX = 'baseball_play_draft_';
+
+function loadRunnerOverrides(
+  gameId: string,
+  inning: number,
+  half: HalfInning,
+  bases: BasesState
+): RunnerOverrides {
+  try {
+    const raw = localStorage.getItem(`${RUNNER_STORAGE_PREFIX}${gameId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<StoredRunnerOverrides>;
+    if (parsed.inning !== inning || parsed.half !== half || !parsed.overrides) return {};
+    const next: RunnerOverrides = {};
+    for (const key of ['first', 'second', 'third'] as const) {
+      const val = parsed.overrides[key];
+      if (bases[key] && typeof val === 'string' && val.trim()) {
+        next[key] = val.trim().slice(0, 40);
+      }
+    }
+    return next;
+  } catch {
+    return {};
+  }
+}
+
+function saveRunnerOverrides(
+  gameId: string,
+  inning: number,
+  half: HalfInning,
+  overrides: RunnerOverrides
+): void {
+  try {
+    const key = `${RUNNER_STORAGE_PREFIX}${gameId}`;
+    if (Object.keys(overrides).length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      const payload: StoredRunnerOverrides = { inning, half, overrides };
+      localStorage.setItem(key, JSON.stringify(payload));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadPlayDraft(
+  gameId: string,
+  inning: number,
+  half: HalfInning,
+  paCount: number
+): StoredPlayDraft | null {
+  try {
+    const raw = localStorage.getItem(`${DRAFT_STORAGE_PREFIX}${gameId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredPlayDraft>;
+    if (parsed.inning !== inning || parsed.half !== half || parsed.paCount !== paCount) {
+      return null;
+    }
+    return {
+      inning,
+      half,
+      paCount,
+      selectedResult: parsed.selectedResult ?? null,
+      hitDirection: parsed.hitDirection ?? null,
+      hitType: parsed.hitType ?? null,
+      rbi: typeof parsed.rbi === 'number' ? parsed.rbi : 0,
+      runsScored: typeof parsed.runsScored === 'number' ? parsed.runsScored : 0,
+      outsRecorded: typeof parsed.outsRecorded === 'number' ? parsed.outsRecorded : 0,
+      basesAfter: parsed.basesAfter ?? { first: false, second: false, third: false },
+      previewRunnerOverrides: parsed.previewRunnerOverrides ?? {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+function savePlayDraft(gameId: string, draft: StoredPlayDraft | null): void {
+  try {
+    const key = `${DRAFT_STORAGE_PREFIX}${gameId}`;
+    if (
+      !draft ||
+      (!draft.selectedResult &&
+        !draft.hitDirection &&
+        !draft.hitType &&
+        Object.keys(draft.previewRunnerOverrides).length === 0)
+    ) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(draft));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function LiveScorekeeper({
   game,
   pas,
@@ -54,17 +173,30 @@ export function LiveScorekeeper({
   onOpenReport,
   onNotify,
 }: LiveScorekeeperProps) {
-  const [selectedResult, setSelectedResult] = useState<BattingResultCode | null>(null);
-  const [hitDirection, setHitDirection] = useState<HitDirection | null>(null);
-  const [hitType, setHitType] = useState<HitType | null>(null);
-  const [rbi, setRbi] = useState<number>(0);
-  const [runsScored, setRunsScored] = useState<number>(0);
-  const [outsRecorded, setOutsRecorded] = useState<number>(0);
-  const [basesAfter, setBasesAfter] = useState<BasesState>({
-    first: game.bases.first,
-    second: game.bases.second,
-    third: game.bases.third,
-  });
+  const [initialDraft] = useState<StoredPlayDraft | null>(() =>
+    loadPlayDraft(game.id, game.inning, game.half, game.paCount)
+  );
+  const [selectedResult, setSelectedResult] = useState<BattingResultCode | null>(
+    () => initialDraft?.selectedResult ?? null
+  );
+  const [hitDirection, setHitDirection] = useState<HitDirection | null>(
+    () => initialDraft?.hitDirection ?? null
+  );
+  const [hitType, setHitType] = useState<HitType | null>(
+    () => initialDraft?.hitType ?? null
+  );
+  const [rbi, setRbi] = useState<number>(() => initialDraft?.rbi ?? 0);
+  const [runsScored, setRunsScored] = useState<number>(() => initialDraft?.runsScored ?? 0);
+  const [outsRecorded, setOutsRecorded] = useState<number>(() => initialDraft?.outsRecorded ?? 0);
+  const [basesAfter, setBasesAfter] = useState<BasesState>(() =>
+    initialDraft
+      ? { ...initialDraft.basesAfter }
+      : {
+          first: game.bases.first,
+          second: game.bases.second,
+          third: game.bases.third,
+        }
+  );
   const [submitting, setSubmitting] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [adjustingOuts, setAdjustingOuts] = useState(false);
@@ -92,12 +224,18 @@ export function LiveScorekeeper({
   const [showUndoModal, setShowUndoModal] = useState(false);
 
   // Base Runner Name Overrides & Editor Modal
-  type BaseKey = keyof BasesState;
-  type RunnerOverrides = Partial<Record<BaseKey, string>>;
-  const [baseRunnerOverrides, setBaseRunnerOverrides] = useState<RunnerOverrides>({});
-  const [previewRunnerOverrides, setPreviewRunnerOverrides] = useState<RunnerOverrides>({});
+  const [baseRunnerOverrides, setBaseRunnerOverrides] = useState<RunnerOverrides>(() =>
+    loadRunnerOverrides(game.id, game.inning, game.half, game.bases)
+  );
+  const [previewRunnerOverrides, setPreviewRunnerOverrides] = useState<RunnerOverrides>(
+    () => initialDraft?.previewRunnerOverrides ?? {}
+  );
   const [editingRunnerBase, setEditingRunnerBase] = useState<BaseKey | null>(null);
   const [draftRunnerName, setDraftRunnerName] = useState('');
+  const [isPinchRunner, setIsPinchRunner] = useState(false);
+  const [isChangeRunner, setIsChangeRunner] = useState(false);
+  const [selectedQuickRunner, setSelectedQuickRunner] = useState<string | null>(null);
+  const [savingRunner, setSavingRunner] = useState(false);
 
   const isCompleted = game.status === 'completed';
   const activeSide: TeamSide = game.half === 'top' ? 'away' : 'home';
@@ -115,8 +253,21 @@ export function LiveScorekeeper({
   const awayStats = computeTeamStats(game.awayLineup, pas, 'away', { currentBatterOnly: true });
   const homeStats = computeTeamStats(game.homeLineup, pas, 'home', { currentBatterOnly: true });
 
-  // Sync Block 4 state when game state changes
+  const playStateKey = `${game.id}|${game.paCount}|${game.inning}|${game.half}|${game.outs}|${
+    game.bases.first ? 1 : 0
+  }${game.bases.second ? 1 : 0}${game.bases.third ? 1 : 0}`;
+  const prevPlayKeyRef = useRef<string>(playStateKey);
+  const prevHalfContextRef = useRef<{ id: string; inning: number; half: HalfInning }>({
+    id: game.id,
+    inning: game.inning,
+    half: game.half,
+  });
+
+  // Sync Block 4 state only when play/game state actually changes (not on mount or lineup-only updates)
   useEffect(() => {
+    if (prevPlayKeyRef.current === playStateKey) return;
+    prevPlayKeyRef.current = playStateKey;
+
     if (selectedResult) {
       const suggested = suggestPlayOutcome(selectedResult, game.bases, game.outs);
       setRbi(suggested.rbi);
@@ -129,13 +280,48 @@ export function LiveScorekeeper({
       setOutsRecorded(0);
       setBasesAfter({ ...game.bases });
     }
-  }, [game.id, game.paCount, game.inning, game.half, game.outs, game.bases]);
+  }, [playStateKey]);
 
-  // Reset runner overrides when inning/half/game changes
+  // Restore or reset runner overrides only when switching game/inning/half
   useEffect(() => {
-    setBaseRunnerOverrides({});
+    const prev = prevHalfContextRef.current;
+    if (prev.id === game.id && prev.inning === game.inning && prev.half === game.half) {
+      return;
+    }
+    prevHalfContextRef.current = { id: game.id, inning: game.inning, half: game.half };
+    setBaseRunnerOverrides(loadRunnerOverrides(game.id, game.inning, game.half, game.bases));
     setPreviewRunnerOverrides({});
   }, [game.id, game.inning, game.half]);
+
+  // Persist in-progress play draft across tab navigation
+  useEffect(() => {
+    savePlayDraft(game.id, {
+      inning: game.inning,
+      half: game.half,
+      paCount: game.paCount,
+      selectedResult,
+      hitDirection,
+      hitType,
+      rbi,
+      runsScored,
+      outsRecorded,
+      basesAfter,
+      previewRunnerOverrides,
+    });
+  }, [
+    game.id,
+    game.inning,
+    game.half,
+    game.paCount,
+    selectedResult,
+    hitDirection,
+    hitType,
+    rbi,
+    runsScored,
+    outsRecorded,
+    basesAfter,
+    previewRunnerOverrides,
+  ]);
 
   function handleSelectResult(code: BattingResultCode) {
     const getAutoHitType = (r: BattingResultCode | null): HitType | null => {
@@ -195,6 +381,7 @@ export function LiveScorekeeper({
         setBaseRunnerOverrides((prev) => {
           const next = { ...prev };
           delete next[base];
+          saveRunnerOverrides(game.id, game.inning, game.half, next);
           return next;
         });
       }
@@ -220,6 +407,8 @@ export function LiveScorekeeper({
       if (inningChanged) {
         setBaseRunnerOverrides({});
         setPreviewRunnerOverrides({});
+        saveRunnerOverrides(game.id, game.inning, game.half, {});
+        savePlayDraft(game.id, null);
         onNotify(`三出局！已自動換為 ${newHalfInningLabel}`);
       } else {
         const nextOverrides: RunnerOverrides = {};
@@ -234,6 +423,8 @@ export function LiveScorekeeper({
         }
         setBaseRunnerOverrides(nextOverrides);
         setPreviewRunnerOverrides({});
+        saveRunnerOverrides(game.id, game.inning, game.half, nextOverrides);
+        savePlayDraft(game.id, null);
         const label = RESULT_META_MAP[selectedResult]?.label ?? selectedResult;
         onNotify(`已記錄 ${activeBatter.order}棒 ${activeBatter.name}：${label}`);
       }
@@ -256,6 +447,8 @@ export function LiveScorekeeper({
       await undoLastPlateAppearance(game, lastPa);
       setBaseRunnerOverrides({});
       setPreviewRunnerOverrides({});
+      saveRunnerOverrides(game.id, game.inning, game.half, {});
+      savePlayDraft(game.id, null);
       onNotify(`已撤銷上一筆記錄（第 ${lastPa.seq} 打席 · ${lastPa.batterName}）`);
     } finally {
       setUndoing(false);
@@ -406,42 +599,124 @@ export function LiveScorekeeper({
     third: basesAfter.third ? (previewRunnerOverrides.third ?? rawPreviewBaseRunners.third) : null,
   };
 
+  const canConfirmRunnerChange =
+    (isPinchRunner && Boolean(draftRunnerName.trim())) ||
+    (isChangeRunner &&
+      selectedQuickRunner !== null &&
+      selectedQuickRunner === draftRunnerName.trim());
+
+  function findRunnerSlotIndex(runnerName: string | null): number {
+    if (!runnerName) return -1;
+    const directIdx = activeLineup.findIndex((p) => p.name === runnerName);
+    if (directIdx !== -1) return directIdx;
+    const halfPas = pas.filter(
+      (p) => p.inning === game.inning && p.half === game.half && p.teamSide === activeSide
+    );
+    for (let i = halfPas.length - 1; i >= 0; i--) {
+      if (halfPas[i].batterName === runnerName) {
+        const idx = halfPas[i].battingOrder - 1;
+        if (idx >= 0 && idx < activeLineup.length) return idx;
+      }
+    }
+    return activeLineup.findIndex((p) =>
+      p.previousPlayers?.some((prev) => prev.name === runnerName)
+    );
+  }
+
   function openRunnerEditor(base: BaseKey) {
     if (isCompleted) return;
     setEditingRunnerBase(base);
-    setDraftRunnerName(previewBaseRunners[base] ?? '');
+    setIsPinchRunner(false);
+    setIsChangeRunner(false);
+    setSelectedQuickRunner(null);
+    setDraftRunnerName('');
   }
 
-  function handleSaveRunnerName(customName?: string) {
-    if (!editingRunnerBase) return;
+  async function handleSaveRunnerName(customName?: string) {
+    if (!editingRunnerBase || savingRunner) return;
+    if (customName === undefined && !canConfirmRunnerChange) return;
     const nextName = (customName ?? draftRunnerName).trim().slice(0, 40);
-    if (selectedResult) {
-      setPreviewRunnerOverrides((prev) => {
-        const next = { ...prev };
-        if (nextName) next[editingRunnerBase] = nextName;
-        else delete next[editingRunnerBase];
-        return next;
-      });
-    } else {
-      setBaseRunnerOverrides((prev) => {
-        const next = { ...prev };
-        if (nextName) next[editingRunnerBase] = nextName;
-        else delete next[editingRunnerBase];
-        return next;
-      });
+    const currentRunnerName = previewBaseRunners[editingRunnerBase];
+    const shouldUpdateLineup = customName === undefined && isPinchRunner && Boolean(nextName);
+    const slotIndex = shouldUpdateLineup ? findRunnerSlotIndex(currentRunnerName) : -1;
+
+    setSavingRunner(true);
+    try {
+      if (
+        shouldUpdateLineup &&
+        slotIndex !== -1 &&
+        activeLineup[slotIndex] &&
+        activeLineup[slotIndex].name !== nextName
+      ) {
+        const applyPinchRunnerUpdate = (p: (typeof game.awayLineup)[number]) => ({
+          ...p,
+          previousPlayers: [
+            ...(p.previousPlayers ?? []),
+            {
+              name: p.name,
+              number: p.number,
+              position: p.position ?? '',
+              ...(p.enteredInning !== undefined ? { enteredInning: p.enteredInning } : {}),
+              ...(p.enteredAfterSeq !== undefined ? { enteredAfterSeq: p.enteredAfterSeq } : {}),
+            },
+          ],
+          name: nextName,
+          number: '',
+          position: '代跑',
+          enteredInning: game.inning,
+          enteredAfterSeq: game.paCount,
+        });
+
+        const updatedAway =
+          activeSide === 'away'
+            ? game.awayLineup.map((p, idx) => (idx === slotIndex ? applyPinchRunnerUpdate(p) : p))
+            : game.awayLineup;
+        const updatedHome =
+          activeSide === 'home'
+            ? game.homeLineup.map((p, idx) => (idx === slotIndex ? applyPinchRunnerUpdate(p) : p))
+            : game.homeLineup;
+
+        await updateGameTeamsAndLineups(
+          game.id,
+          game.title,
+          game.awayTeamName,
+          game.homeTeamName,
+          updatedAway,
+          updatedHome
+        );
+      }
+
+      if (selectedResult) {
+        setPreviewRunnerOverrides((prev) => {
+          const next = { ...prev };
+          if (nextName) next[editingRunnerBase] = nextName;
+          else delete next[editingRunnerBase];
+          return next;
+        });
+      } else {
+        setBaseRunnerOverrides((prev) => {
+          const next = { ...prev };
+          if (nextName) next[editingRunnerBase] = nextName;
+          else delete next[editingRunnerBase];
+          saveRunnerOverrides(game.id, game.inning, game.half, next);
+          return next;
+        });
+      }
+      const baseLabel =
+        editingRunnerBase === 'first'
+          ? '一壘'
+          : editingRunnerBase === 'second'
+          ? '二壘'
+          : '三壘';
+      onNotify(
+        nextName
+          ? `已變更${baseLabel}${isPinchRunner ? '代跑者' : '跑者'}為 ${nextName}`
+          : `已恢復${baseLabel}預設跑者`
+      );
+      setEditingRunnerBase(null);
+    } finally {
+      setSavingRunner(false);
     }
-    const baseLabel =
-      editingRunnerBase === 'first'
-        ? '一壘'
-        : editingRunnerBase === 'second'
-        ? '二壘'
-        : '三壘';
-    onNotify(
-      nextName
-        ? `已變更${baseLabel}跑者為 ${nextName}`
-        : `已恢復${baseLabel}預設跑者`
-    );
-    setEditingRunnerBase(null);
   }
 
   return (
@@ -642,7 +917,7 @@ export function LiveScorekeeper({
                         >
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1 min-w-0">
-                              {awayPlayer.position === '代打' && (
+                              {(awayPlayer.position === '代打' || awayPlayer.position === '代跑') && (
                                 <span
                                   className={`px-1 py-0.5 rounded text-[10px] font-bold leading-none shrink-0 ${
                                     isAwayCurrent
@@ -716,7 +991,7 @@ export function LiveScorekeeper({
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center justify-end gap-1 min-w-0">
                               <span className="text-xs sm:text-sm truncate">{homePlayer.name}</span>
-                              {homePlayer.position === '代打' && (
+                              {(homePlayer.position === '代打' || homePlayer.position === '代跑') && (
                                 <span
                                   className={`px-1 py-0.5 rounded text-[10px] font-bold leading-none shrink-0 ${
                                     isHomeCurrent
@@ -1087,6 +1362,7 @@ export function LiveScorekeeper({
                       setPreviewRunnerOverrides({});
                       if (!selectedResult) {
                         setBaseRunnerOverrides({});
+                        saveRunnerOverrides(game.id, game.inning, game.half, {});
                       }
                     }}
                     className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer disabled:opacity-50"
@@ -1566,34 +1842,92 @@ export function LiveScorekeeper({
               </button>
             </div>
 
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">
-                跑者姓名（代跑或突發換人可直接修改）
-              </span>
-              <input
-                type="text"
-                maxLength={40}
-                placeholder="輸入跑者姓名"
-                value={draftRunnerName}
-                onChange={(e) => setDraftRunnerName(e.target.value)}
-                className="w-full min-h-[48px] px-3 rounded-xl border border-slate-300 text-base font-medium text-slate-900 focus:outline-none focus:border-emerald-700"
-              />
-            </label>
-
             <div className="space-y-1.5">
-              <span className="text-[11px] font-semibold text-slate-500">
-                快速帶入打序名單球員
+              <span className="block text-xs font-semibold text-slate-700">
+                代跑者姓名（目前跑者：{previewBaseRunners[editingRunnerBase] || '未設定'}）
               </span>
+              <div className="flex items-center gap-2.5">
+                <label className="min-h-[48px] px-3 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 flex items-center gap-2 shrink-0 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isPinchRunner}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setIsPinchRunner(checked);
+                      if (checked) {
+                        setIsChangeRunner(false);
+                        if (selectedQuickRunner) {
+                          setSelectedQuickRunner(null);
+                          setDraftRunnerName('');
+                        }
+                      }
+                    }}
+                    className="w-4 h-4 accent-emerald-700 cursor-pointer"
+                  />
+                  <span className="text-sm font-bold text-slate-800 whitespace-nowrap">
+                    更換代跑
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={40}
+                  disabled={!isPinchRunner}
+                  placeholder={isPinchRunner ? '輸入代跑者姓名' : '請先勾選左側更換代跑'}
+                  value={isPinchRunner ? draftRunnerName : ''}
+                  onChange={(e) => {
+                    setDraftRunnerName(e.target.value);
+                    setSelectedQuickRunner(null);
+                  }}
+                  aria-label="代跑者姓名"
+                  className="flex-1 min-w-0 min-h-[48px] px-3 rounded-xl border border-slate-300 text-base font-medium text-slate-900 focus:outline-none focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center gap-2.5">
+                <label className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 flex items-center gap-2 shrink-0 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isChangeRunner}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setIsChangeRunner(checked);
+                      if (checked) {
+                        setIsPinchRunner(false);
+                        setDraftRunnerName(selectedQuickRunner ?? '');
+                      } else {
+                        setSelectedQuickRunner(null);
+                      }
+                    }}
+                    className="w-4 h-4 accent-emerald-700 cursor-pointer"
+                  />
+                  <span className="text-sm font-bold text-slate-800 whitespace-nowrap">
+                    變更跑者
+                  </span>
+                </label>
+                <span className="text-xs font-semibold text-slate-500">
+                  {isChangeRunner
+                    ? selectedQuickRunner
+                      ? `已選：${selectedQuickRunner}`
+                      : '請從下方打序名單選擇球員'
+                    : '勾選後可從下方快速帶入打序名單'}
+                </span>
+              </div>
               <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
                 {activeLineup.map((p) => (
                   <button
                     key={p.order}
                     type="button"
-                    onClick={() => setDraftRunnerName(p.name)}
-                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
-                      draftRunnerName === p.name
-                        ? 'bg-amber-100 border-amber-500 text-amber-950 font-bold'
-                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'
+                    disabled={!isChangeRunner}
+                    onClick={() => {
+                      setDraftRunnerName(p.name);
+                      setSelectedQuickRunner(p.name);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                      isChangeRunner && selectedQuickRunner === p.name
+                        ? 'bg-amber-100 border-amber-500 text-amber-950 font-bold cursor-pointer'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400 cursor-pointer'
                     }`}
                   >
                     {p.order}棒 {p.name}
@@ -1605,17 +1939,19 @@ export function LiveScorekeeper({
             <div className="grid grid-cols-2 gap-3 pt-1">
               <button
                 type="button"
+                disabled={savingRunner}
                 onClick={() => handleSaveRunnerName('')}
-                className="min-h-[48px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm cursor-pointer"
+                className="min-h-[48px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm cursor-pointer disabled:opacity-50"
               >
                 恢復預設
               </button>
               <button
                 type="button"
+                disabled={savingRunner || !canConfirmRunnerChange}
                 onClick={() => handleSaveRunnerName()}
-                className="min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm cursor-pointer"
+                className="min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                確認變更
+                {savingRunner ? '儲存中...' : '確認變更'}
               </button>
             </div>
           </div>
