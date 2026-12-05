@@ -400,6 +400,133 @@ export function sumScores(scores: number[]): number {
   return scores.reduce((acc, v) => acc + (Number.isFinite(v) ? v : 0), 0);
 }
 
+export interface BaseRunners {
+  first: string | null;
+  second: string | null;
+  third: string | null;
+}
+
+export function advanceBaseRunners(
+  prev: BaseRunners,
+  result: BattingResultCode | null,
+  batterName: string | null,
+  nextBases: BasesState
+): BaseRunners {
+  let candFirst: string | null = prev.first;
+  let candSecond: string | null = prev.second;
+  let candThird: string | null = prev.third;
+  const batterReached =
+    result === '1B' ||
+    result === '2B' ||
+    result === '3B' ||
+    result === 'BB' ||
+    result === 'IBB' ||
+    result === 'HBP' ||
+    result === 'E' ||
+    result === 'FC';
+
+  switch (result) {
+    case '1B':
+    case 'E':
+      candFirst = batterName;
+      candSecond = prev.first;
+      candThird = prev.second;
+      break;
+    case '2B':
+      candFirst = null;
+      candSecond = batterName;
+      candThird = prev.first;
+      break;
+    case '3B':
+      candFirst = null;
+      candSecond = null;
+      candThird = batterName;
+      break;
+    case 'HR':
+      candFirst = null;
+      candSecond = null;
+      candThird = null;
+      break;
+    case 'BB':
+    case 'IBB':
+    case 'HBP':
+      candFirst = batterName;
+      candSecond = prev.first ?? prev.second;
+      candThird = prev.first && prev.second ? prev.second : prev.third;
+      break;
+    case 'FC':
+      candFirst = batterName;
+      candSecond = prev.second && !prev.first ? prev.second : null;
+      candThird = prev.third;
+      break;
+    case 'SF':
+      candThird = null;
+      break;
+    case 'SH':
+      candFirst = null;
+      candSecond = prev.first;
+      candThird = prev.second;
+      break;
+    case 'DP':
+      candFirst = null;
+      candSecond = prev.first ? null : prev.second;
+      candThird = prev.third;
+      break;
+    default:
+      break;
+  }
+
+  const out: BaseRunners = {
+    first: nextBases.first ? candFirst : null,
+    second: nextBases.second ? candSecond : null,
+    third: nextBases.third ? candThird : null,
+  };
+
+  const placed = new Set(
+    [out.first, out.second, out.third].filter((n): n is string => Boolean(n))
+  );
+  const pool: string[] = [
+    prev.third,
+    prev.second,
+    prev.first,
+    ...(batterReached ? [batterName] : []),
+  ]
+    .filter((n): n is string => Boolean(n))
+    .filter((n) => !placed.has(n));
+
+  const takeNext = (): string | null => (pool.length > 0 ? pool.shift()! : null);
+
+  if (nextBases.third && !out.third) {
+    out.third = takeNext();
+  }
+  if (nextBases.second && !out.second) {
+    out.second = takeNext();
+  }
+  if (nextBases.first && !out.first) {
+    out.first = takeNext();
+  }
+
+  return out;
+}
+
+export function inferCurrentBaseRunners(
+  game: GameDoc,
+  pas: PlateAppearanceDoc[]
+): BaseRunners {
+  const halfPas = pas.filter(
+    (p) => p.inning === game.inning && p.half === game.half
+  );
+  let runners: BaseRunners = { first: null, second: null, third: null };
+  for (const pa of halfPas) {
+    runners = advanceBaseRunners(runners, pa.result, pa.batterName, pa.basesAfter);
+  }
+  return {
+    first: game.bases.first ? runners.first : null,
+    second: game.bases.second ? runners.second : null,
+    third: game.bases.third ? runners.third : null,
+  };
+}
+
 export interface SlotPlayerPartition {
   name: string;
   number: string;

@@ -1,7 +1,9 @@
+import type { BaseRunners } from '../lib/baseballEngine';
 import type { BasesState } from '../types/baseball';
 
 interface BaseballDiamondProps {
   bases: BasesState;
+  runners?: BaseRunners;
   interactive?: boolean;
   onToggleBase?: (base: keyof BasesState) => void;
   size?: 'sm' | 'lg';
@@ -9,6 +11,7 @@ interface BaseballDiamondProps {
 
 export function BaseballDiamond({
   bases,
+  runners,
   interactive = false,
   onToggleBase,
   size = 'lg',
@@ -81,13 +84,18 @@ export function BaseballDiamond({
         onClick={() => interactive && onToggleBase?.('second')}
         aria-pressed={bases.second}
         aria-label="二壘"
-        className={`absolute top-1 left-1/2 -translate-x-1/2 min-w-[48px] min-h-[44px] px-2.5 rounded-xl font-bold text-xs border-2 transition-all flex items-center justify-center whitespace-nowrap ${
+        className={`absolute top-1 left-1/2 -translate-x-1/2 min-w-[48px] min-h-[44px] px-2 py-1 rounded-xl font-bold text-xs border-2 transition-all flex flex-col items-center justify-center whitespace-nowrap ${
           bases.second
             ? 'bg-amber-400 border-amber-700 text-slate-950 shadow-sm'
             : 'bg-white border-slate-400 text-slate-700 hover:border-slate-700'
         } ${interactive ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
       >
-        二壘
+        <span>二壘</span>
+        {bases.second && runners?.second && (
+          <span className="text-[10px] font-semibold leading-tight max-w-[68px] truncate">
+            {runners.second}
+          </span>
+        )}
       </button>
 
       {/* 3B Button */}
@@ -97,13 +105,18 @@ export function BaseballDiamond({
         onClick={() => interactive && onToggleBase?.('third')}
         aria-pressed={bases.third}
         aria-label="三壘"
-        className={`absolute top-1/2 left-0 -translate-y-1/2 min-w-[48px] min-h-[44px] px-2.5 rounded-xl font-bold text-xs border-2 transition-all flex items-center justify-center whitespace-nowrap ${
+        className={`absolute top-1/2 left-0 -translate-y-1/2 min-w-[48px] min-h-[44px] px-2 py-1 rounded-xl font-bold text-xs border-2 transition-all flex flex-col items-center justify-center whitespace-nowrap ${
           bases.third
             ? 'bg-amber-400 border-amber-700 text-slate-950 shadow-sm'
             : 'bg-white border-slate-400 text-slate-700 hover:border-slate-700'
         } ${interactive ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
       >
-        三壘
+        <span>三壘</span>
+        {bases.third && runners?.third && (
+          <span className="text-[10px] font-semibold leading-tight max-w-[68px] truncate">
+            {runners.third}
+          </span>
+        )}
       </button>
 
       {/* 1B Button */}
@@ -113,13 +126,18 @@ export function BaseballDiamond({
         onClick={() => interactive && onToggleBase?.('first')}
         aria-pressed={bases.first}
         aria-label="一壘"
-        className={`absolute top-1/2 right-0 -translate-y-1/2 min-w-[48px] min-h-[44px] px-2.5 rounded-xl font-bold text-xs border-2 transition-all flex items-center justify-center whitespace-nowrap ${
+        className={`absolute top-1/2 right-0 -translate-y-1/2 min-w-[48px] min-h-[44px] px-2 py-1 rounded-xl font-bold text-xs border-2 transition-all flex flex-col items-center justify-center whitespace-nowrap ${
           bases.first
             ? 'bg-amber-400 border-amber-700 text-slate-950 shadow-sm'
             : 'bg-white border-slate-400 text-slate-700 hover:border-slate-700'
         } ${interactive ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
       >
-        一壘
+        <span>一壘</span>
+        {bases.first && runners?.first && (
+          <span className="text-[10px] font-semibold leading-tight max-w-[68px] truncate">
+            {runners.first}
+          </span>
+        )}
       </button>
 
       <span className="absolute bottom-0 left-1/2 -translate-x-1/2 text-[11px] font-semibold text-slate-600">
