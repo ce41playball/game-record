@@ -145,6 +145,20 @@ export function LiveScorekeeper({
     };
 
     const prevAutoHitType = getAutoHitType(selectedResult);
+
+    if (selectedResult === code) {
+      setSelectedResult(null);
+      setPreviewRunnerOverrides({});
+      if (prevAutoHitType && hitType === prevAutoHitType) {
+        setHitType(null);
+      }
+      setRbi(0);
+      setRunsScored(0);
+      setOutsRecorded(0);
+      setBasesAfter({ ...game.bases });
+      return;
+    }
+
     const nextAutoHitType = getAutoHitType(code);
 
     setSelectedResult(code);
@@ -737,6 +751,49 @@ export function LiveScorekeeper({
             </div>
           </section>
 
+          {/* 擊球方向與擊球型態 */}
+          <section
+            aria-label="選擇擊球方向與擊球型態"
+            className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-500">
+                擊球方向與型態
+              </div>
+              <div className="flex items-center gap-2">
+                {hitDirection || hitType ? (
+                  <>
+                    <span className="text-xs font-bold text-emerald-700">
+                      已選：{[hitDirection, hitType].filter(Boolean).join(' · ')}
+                    </span>
+                    {!isCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHitDirection(null);
+                          setHitType(null);
+                        }}
+                        className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer"
+                      >
+                        清除
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-xs font-medium text-slate-400">選填</span>
+                )}
+              </div>
+            </div>
+
+            <HitFieldSelector
+              hitDirection={hitDirection}
+              hitType={hitType}
+              onChangeDirection={setHitDirection}
+              onChangeType={setHitType}
+              disabled={isCompleted}
+            />
+          </section>
+
           {/* Recent Plate Appearances + Undo (visible on desktop left col, or bottom on mobile) */}
           <section className="hidden lg:block bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -903,49 +960,6 @@ export function LiveScorekeeper({
                 })}
               </div>
             </div>
-          </section>
-
-          {/* 擊球方向與擊球型態 */}
-          <section
-            aria-label="選擇擊球方向與擊球型態"
-            className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-500">
-                擊球方向與型態
-              </div>
-              <div className="flex items-center gap-2">
-                {hitDirection || hitType ? (
-                  <>
-                    <span className="text-xs font-bold text-emerald-700">
-                      已選：{[hitDirection, hitType].filter(Boolean).join(' · ')}
-                    </span>
-                    {!isCompleted && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHitDirection(null);
-                          setHitType(null);
-                        }}
-                        className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer"
-                      >
-                        清除
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <span className="text-xs font-medium text-slate-400">選填</span>
-                )}
-              </div>
-            </div>
-
-            <HitFieldSelector
-              hitDirection={hitDirection}
-              hitType={hitType}
-              onChangeDirection={setHitDirection}
-              onChangeType={setHitType}
-              disabled={isCompleted}
-            />
           </section>
 
           {/* 第四區塊：紀錄打點數(0~4)、得分數(0~4)、打席後壘包狀況與造成出局數 */}
