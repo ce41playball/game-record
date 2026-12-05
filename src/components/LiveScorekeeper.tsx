@@ -121,18 +121,18 @@ export function LiveScorekeeper({
   }, [game.id, game.paCount, game.inning, game.half, game.outs, game.bases]);
 
   function handleSelectResult(code: BattingResultCode) {
-    const prevAutoHitType =
-      selectedResult === 'GO'
-        ? '滾地'
-        : selectedResult === 'FO' || selectedResult === 'SF'
-        ? '高飛'
-        : null;
+    const getAutoHitType = (r: BattingResultCode | null): HitType | null => {
+      if (r === 'GO' || r === 'DP' || r === 'SH') return '滾地';
+      if (r === 'FO' || r === 'SF' || r === 'HR') return '高飛';
+      return null;
+    };
+
+    const prevAutoHitType = getAutoHitType(selectedResult);
+    const nextAutoHitType = getAutoHitType(code);
 
     setSelectedResult(code);
-    if (code === 'GO') {
-      setHitType('滾地');
-    } else if (code === 'FO' || code === 'SF') {
-      setHitType('高飛');
+    if (nextAutoHitType) {
+      setHitType(nextAutoHitType);
     } else if (
       code === 'SO' ||
       code === 'BB' ||
@@ -324,6 +324,8 @@ export function LiveScorekeeper({
   const outOptions = BATTING_RESULTS.filter((r) => r.category === 'out');
   const recentPas = [...pas].reverse().slice(0, 6);
   const lastPa = pas.length > 0 ? pas[pas.length - 1] : null;
+  const editTargetLineup = editTarget.side === 'away' ? game.awayLineup : game.homeLineup;
+  const editPrevPlayers = editTargetLineup[editTarget.index]?.previousPlayers ?? [];
 
   return (
     <div className="space-y-5">
@@ -1251,6 +1253,12 @@ export function LiveScorekeeper({
                 />
               </label>
             </div>
+
+            {editPrevPlayers.length > 0 && (
+              <p className="text-[11px] text-slate-500 -mt-2">
+                代打前出賽選手：{editPrevPlayers.map((p) => p.name).join(' → ')}
+              </p>
+            )}
 
             <div className="pt-3 border-t border-slate-200 space-y-3">
               <div className="flex items-center justify-between gap-2">
