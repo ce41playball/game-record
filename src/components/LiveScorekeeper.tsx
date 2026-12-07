@@ -1423,36 +1423,41 @@ export function LiveScorekeeper({
 
                 {!willTriggerInningSwitch &&
                   (basesAfter.first || basesAfter.second || basesAfter.third) && (
-                    <div className="flex flex-wrap items-center justify-center gap-1.5 -mt-1">
-                      {(
-                        [
-                          { key: 'first', label: '一壘' },
-                          { key: 'second', label: '二壘' },
-                          { key: 'third', label: '三壘' },
-                        ] as const
-                      )
-                        .filter(({ key }) => basesAfter[key])
-                        .map(({ key, label }) => {
-                          const runnerName = previewBaseRunners[key];
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              disabled={isCompleted}
-                              onClick={() => openRunnerEditor(key)}
-                              title={`點擊變更${label}跑者姓名`}
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
-                                runnerName
-                                  ? 'bg-amber-50 border-amber-300 text-slate-800 hover:border-amber-500'
-                                  : 'bg-white border-dashed border-slate-300 text-slate-500 hover:border-slate-500'
-                              } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
-                            >
-                              <span className="font-bold text-amber-900">{label}</span>
-                              <span>{runnerName || '設定跑者'}</span>
-                              {!isCompleted && <Pencil className="w-2.5 h-2.5 opacity-60" />}
-                            </button>
-                          );
-                        })}
+                    <div className="flex flex-col items-center gap-1.5 -mt-1">
+                      <span className="text-[11px] font-medium text-slate-500">
+                        更換跑者
+                      </span>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        {(
+                          [
+                            { key: 'first', label: '一壘' },
+                            { key: 'second', label: '二壘' },
+                            { key: 'third', label: '三壘' },
+                          ] as const
+                        )
+                          .filter(({ key }) => basesAfter[key])
+                          .map(({ key, label }) => {
+                            const runnerName = previewBaseRunners[key];
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                disabled={isCompleted}
+                                onClick={() => openRunnerEditor(key)}
+                                title={`點擊變更${label}跑者姓名`}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                                  runnerName
+                                    ? 'bg-amber-50 border-amber-300 text-slate-800 hover:border-amber-500'
+                                    : 'bg-white border-dashed border-slate-300 text-slate-500 hover:border-slate-500'
+                                } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
+                              >
+                                <span className="font-bold text-amber-900">{label}</span>
+                                <span>{runnerName || '設定跑者'}</span>
+                                {!isCompleted && <Pencil className="w-2.5 h-2.5 opacity-60" />}
+                              </button>
+                            );
+                          })}
+                      </div>
                     </div>
                   )}
 

@@ -382,12 +382,12 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
           [
             {
               side: 'away' as const,
-              label: `客隊 · ${game.awayTeamName}`,
+              label: game.awayTeamName,
               lineup: game.awayLineup,
             },
             {
               side: 'home' as const,
-              label: `主隊 · ${game.homeTeamName}`,
+              label: game.homeTeamName,
               lineup: game.homeLineup,
             },
           ] as const
@@ -438,7 +438,7 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-bold text-slate-900">
-                  {teamBlock.label} · 逐局打席結果
+                  {teamBlock.label}
                 </h3>
                 <span className="font-mono-tabular text-xs text-slate-500">
                   共 {teamPas.length} 打席
