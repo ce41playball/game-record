@@ -1,7 +1,9 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -26,6 +28,7 @@ import type {
   HitType,
   PlateAppearanceDoc,
   PlayerSlot,
+  RosterPlayerDoc,
   TeamSide,
 } from '../types/baseball';
 
@@ -117,6 +120,25 @@ export function subscribeGamePlateAppearances(
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
+}
+
+export async function fetchGamePlateAppearancesOnce(
+  uid: string,
+  gameId: string
+): Promise<PlateAppearanceDoc[]> {
+  const path = `games/${gameId}/plateAppearances`;
+  const q = query(collection(db, path), where('ownerId', '==', uid), limit(500));
+  try {
+    const snapshot = await getDocs(q);
+    const list: PlateAppearanceDoc[] = snapshot.docs.map((d) => ({
+      ...(d.data() as Omit<PlateAppearanceDoc, 'id'>),
+      id: d.id,
+    }));
+    list.sort((a, b) => a.seq - b.seq);
+    return list;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 }
 
 export async function createNewGame(
@@ -379,5 +401,126 @@ export async function deleteGameAndLogs(uid: string, gameId: string): Promise<vo
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `games/${gameId}`);
+  }
+}
+
+const VALID_ROSTER_POSITIONS = new Set([
+  '',
+  '投',
+  '捕',
+  '一',
+  '二',
+  '三',
+  '遊',
+  '左',
+  '中',
+  '右',
+  'DH',
+]);
+
+function sanitizeRosterInput(input: {
+  name: string;
+  number: string;
+  defaultPosition: string;
+  teamName: string;
+}) {
+  const cleanName = input.name.trim().slice(0, 40);
+  const cleanNumber = input.number.trim().slice(0, 10);
+  const rawPos = input.defaultPosition.trim();
+  const cleanPosition = VALID_ROSTER_POSITIONS.has(rawPos) ? rawPos : '';
+  const cleanTeamName = input.teamName.trim().slice(0, 40);
+  return {
+    name: cleanName,
+    number: cleanNumber,
+    defaultPosition: cleanPosition,
+    teamName: cleanTeamName,
+  };
+}
+
+export function subscribeUserRosterPlayers(
+  uid: string,
+  onData: (players: RosterPlayerDoc[]) => void
+): () => void {
+  const path = 'rosterPlayers';
+  const q = query(collection(db, path), where('ownerId', '==', uid), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: RosterPlayerDoc[] = snapshot.docs.map((d) => ({
+        ...(d.data() as Omit<RosterPlayerDoc, 'id'>),
+        id: d.id,
+      }));
+      list.sort((a, b) => {
+        const teamCmp = (a.teamName || '').localeCompare(b.teamName || '', 'zh-Hant');
+        if (teamCmp !== 0) return teamCmp;
+        const numA = Number.parseInt(a.number, 10);
+        const numB = Number.parseInt(b.number, 10);
+        if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) {
+          return numA - numB;
+        }
+        return a.name.localeCompare(b.name, 'zh-Hant');
+      });
+      onData(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function addRosterPlayer(
+  uid: string,
+  input: { name: string; number: string; defaultPosition: string; teamName: string }
+): Promise<string> {
+  const clean = sanitizeRosterInput(input);
+  if (!clean.name) {
+    throw new Error('請輸入球員姓名');
+  }
+  const playerId = makeSafeId('player');
+  const path = `rosterPlayers/${playerId}`;
+  try {
+    await setDoc(doc(db, 'rosterPlayers', playerId), {
+      ownerId: uid,
+      name: clean.name,
+      number: clean.number,
+      defaultPosition: clean.defaultPosition,
+      teamName: clean.teamName,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return playerId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateRosterPlayer(
+  playerId: string,
+  input: { name: string; number: string; defaultPosition: string; teamName: string }
+): Promise<void> {
+  const clean = sanitizeRosterInput(input);
+  if (!clean.name) {
+    throw new Error('請輸入球員姓名');
+  }
+  const path = `rosterPlayers/${playerId}`;
+  try {
+    await updateDoc(doc(db, 'rosterPlayers', playerId), {
+      name: clean.name,
+      number: clean.number,
+      defaultPosition: clean.defaultPosition,
+      teamName: clean.teamName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteRosterPlayer(playerId: string): Promise<void> {
+  const path = `rosterPlayers/${playerId}`;
+  try {
+    await deleteDoc(doc(db, 'rosterPlayers', playerId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

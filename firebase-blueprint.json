@@ -235,6 +235,59 @@
         "prevState",
         "createdAt"
       ]
+    },
+    "RosterPlayer": {
+      "title": "RosterPlayer",
+      "description": "A pre-registered player entry created by the scorekeeper for quick selection when building starting lineups.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the scorekeeper who owns this player roster entry.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Player display name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "number": {
+          "type": "string",
+          "description": "Default jersey number.",
+          "maxLength": 10
+        },
+        "defaultPosition": {
+          "type": "string",
+          "description": "Optional default fielding position.",
+          "enum": ["", "投", "捕", "一", "二", "三", "遊", "左", "中", "右", "DH"]
+        },
+        "teamName": {
+          "type": "string",
+          "description": "Optional team or group name for organizing players.",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the player was registered."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the player was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "number",
+        "defaultPosition",
+        "teamName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -245,6 +298,10 @@
     "/games/{gameId}/plateAppearances/{paId}": {
       "schema": { "$ref": "#/entities/PlateAppearance" },
       "description": "Subcollection of sequential plate appearances belonging to a specific game."
+    },
+    "/rosterPlayers/{playerId}": {
+      "schema": { "$ref": "#/entities/RosterPlayer" },
+      "description": "User-owned pre-registered player roster entries."
     }
   }
 }

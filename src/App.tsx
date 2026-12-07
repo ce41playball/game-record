@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FolderKanban,
   LogOut,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -18,20 +19,23 @@ import { GamesHub } from './components/GamesHub';
 import { LineupManager } from './components/LineupManager';
 import { LiveScorekeeper } from './components/LiveScorekeeper';
 import { PostGameReport } from './components/PostGameReport';
+import { RosterManager } from './components/RosterManager';
 import { auth } from './lib/firebase';
 import {
   createNewGame,
   subscribeGamePlateAppearances,
   subscribeUserGames,
+  subscribeUserRosterPlayers,
 } from './lib/gameService';
-import type { GameDoc, PlateAppearanceDoc } from './types/baseball';
+import type { GameDoc, PlateAppearanceDoc, RosterPlayerDoc } from './types/baseball';
 
-type AppTab = 'record' | 'lineup' | 'report' | 'games';
+type AppTab = 'record' | 'lineup' | 'roster' | 'report' | 'games';
 
 function ScorekeeperShell() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [games, setGames] = useState<GameDoc[]>([]);
+  const [rosterPlayers, setRosterPlayers] = useState<RosterPlayerDoc[]>([]);
   const [gamesLoaded, setGamesLoaded] = useState(false);
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
   const [pas, setPas] = useState<PlateAppearanceDoc[]>([]);
@@ -56,6 +60,7 @@ function ScorekeeperShell() {
       setAuthReady(true);
       if (!u) {
         setGames([]);
+        setRosterPlayers([]);
         setPas([]);
         setGamesLoaded(false);
         setActiveGameId(null);
@@ -67,11 +72,17 @@ function ScorekeeperShell() {
   useEffect(() => {
     if (!user) return;
     setGamesLoaded(false);
-    const unsub = subscribeUserGames(user.uid, (list) => {
+    const unsubGames = subscribeUserGames(user.uid, (list) => {
       setGames(list);
       setGamesLoaded(true);
     });
-    return () => unsub();
+    const unsubRoster = subscribeUserRosterPlayers(user.uid, (list) => {
+      setRosterPlayers(list);
+    });
+    return () => {
+      unsubGames();
+      unsubRoster();
+    };
   }, [user]);
 
   // Auto-create 1 default game on very first sign-in so default lineups are ready immediately
@@ -129,8 +140,9 @@ function ScorekeeperShell() {
 
   const navItems: { id: AppTab; label: string; mobileLabel: string; icon: typeof ClipboardList }[] = [
     { id: 'record', label: '成績輸入', mobileLabel: '成績輸入', icon: ClipboardList },
-    { id: 'lineup', label: '創建比賽', mobileLabel: '創建比賽', icon: Users },
     { id: 'report', label: '本場戰報', mobileLabel: '本場戰報', icon: BarChart3 },
+    { id: 'lineup', label: '創建比賽', mobileLabel: '創建比賽', icon: Users },
+    { id: 'roster', label: '球員登錄', mobileLabel: '球員登錄', icon: UserPlus },
     { id: 'games', label: '比賽查詢', mobileLabel: '比賽查詢', icon: FolderKanban },
   ];
 
@@ -200,7 +212,14 @@ function ScorekeeperShell() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
-        {!gamesLoaded ? (
+        {activeTab === 'roster' ? (
+          <RosterManager
+            uid={user.uid}
+            players={rosterPlayers}
+            onNotify={showToast}
+            onGoToLineup={() => setActiveTab('lineup')}
+          />
+        ) : !gamesLoaded ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-600">
             正在同步您的雲端比賽資料...
           </div>
@@ -208,7 +227,9 @@ function ScorekeeperShell() {
           <LineupManager
             uid={user.uid}
             game={activeGame}
+            rosterPlayers={rosterPlayers}
             onGameCreated={(id) => setActiveGameId(id)}
+            onGoToRoster={() => setActiveTab('roster')}
             onNotify={showToast}
           />
         ) : activeTab === 'games' || !activeGame ? (
@@ -241,7 +262,7 @@ function ScorekeeperShell() {
         aria-label="行動版主要導覽"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200"
       >
-        <div className="grid grid-cols-4 h-16 items-center">
+        <div className="grid grid-cols-5 h-16 items-center">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

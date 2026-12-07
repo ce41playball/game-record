@@ -1,13 +1,15 @@
-import { Check, Minus, Plus, RotateCcw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, ListFilter, Minus, Pencil, Plus, RotateCcw, UserPlus } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createDefaultLineup } from '../lib/baseballEngine';
 import { createNewGame, updateGameTeamsAndLineups } from '../lib/gameService';
-import type { GameDoc, PlayerSlot, TeamSide } from '../types/baseball';
+import type { GameDoc, PlayerSlot, RosterPlayerDoc, TeamSide } from '../types/baseball';
 
 interface LineupManagerProps {
   uid: string;
   game: GameDoc | null;
+  rosterPlayers: RosterPlayerDoc[];
   onGameCreated: (gameId: string) => void;
+  onGoToRoster?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -21,10 +23,29 @@ function getTodayDateString(): string {
 
 const POSITION_OPTIONS = ['投', '捕', '一', '二', '三', '遊', '左', '中', '右', 'DH'] as const;
 
+function compareByJerseyNumber(a: RosterPlayerDoc, b: RosterPlayerDoc): number {
+  const numStrA = a.number.trim();
+  const numStrB = b.number.trim();
+  const numA = Number.parseInt(numStrA, 10);
+  const numB = Number.parseInt(numStrB, 10);
+  const hasNumA = numStrA !== '' && !Number.isNaN(numA);
+  const hasNumB = numStrB !== '' && !Number.isNaN(numB);
+  if (hasNumA && hasNumB) {
+    if (numA !== numB) return numA - numB;
+    const strCmp = numStrA.localeCompare(numStrB, 'zh-Hant');
+    if (strCmp !== 0) return strCmp;
+  } else if (hasNumA !== hasNumB) {
+    return hasNumA ? -1 : 1;
+  }
+  return a.name.localeCompare(b.name, 'zh-Hant');
+}
+
 export function LineupManager({
   uid,
   game,
+  rosterPlayers,
   onGameCreated,
+  onGoToRoster,
   onNotify,
 }: LineupManagerProps) {
   // Game Metadata & Create New Game state
@@ -42,6 +63,7 @@ export function LineupManager({
   const [awayLineup, setAwayLineup] = useState<PlayerSlot[]>(game?.awayLineup ?? []);
   const [homeLineup, setHomeLineup] = useState<PlayerSlot[]>(game?.homeLineup ?? []);
   const [saving, setSaving] = useState(false);
+  const [manualInputSlots, setManualInputSlots] = useState<Record<string, boolean>>({});
 
   const isCompleted = game?.status === 'completed';
   const dirtyRef = useRef(false);
@@ -154,6 +176,22 @@ export function LineupManager({
   const currentLineup = activeSide === 'away' ? awayLineup : homeLineup;
   const currentBatterIndex =
     game == null ? 0 : activeSide === 'away' ? game.awayBatterIndex : game.homeBatterIndex;
+  const activeTeamName = (activeSide === 'away' ? newAwayName : newHomeName).trim();
+
+  const groupedRoster = useMemo(() => {
+    const teamMatched: RosterPlayerDoc[] = [];
+    const others: RosterPlayerDoc[] = [];
+    for (const p of rosterPlayers) {
+      if (activeTeamName && p.teamName.trim() === activeTeamName) {
+        teamMatched.push(p);
+      } else {
+        others.push(p);
+      }
+    }
+    teamMatched.sort(compareByJerseyNumber);
+    others.sort(compareByJerseyNumber);
+    return { teamMatched, others };
+  }, [rosterPlayers, activeTeamName]);
 
   function updateSlot(
     order: number,
@@ -167,6 +205,28 @@ export function LineupManager({
           ? {
               ...slot,
               [field]: value.slice(0, maxLen),
+            }
+          : slot
+      );
+    if (activeSide === 'away') {
+      setAwayLineup(updater);
+    } else {
+      setHomeLineup(updater);
+    }
+    scheduleAutoSave();
+  }
+
+  function applyRosterPlayerToSlot(order: number, player: RosterPlayerDoc) {
+    const updater = (prev: PlayerSlot[]) =>
+      prev.map((slot) =>
+        slot.order === order
+          ? {
+              ...slot,
+              name: player.name.slice(0, 40),
+              number: player.number ? player.number.slice(0, 10) : slot.number,
+              position: player.defaultPosition
+                ? player.defaultPosition.slice(0, 12)
+                : slot.position ?? '',
             }
           : slot
       );
@@ -349,7 +409,23 @@ export function LineupManager({
 
       {game && (
         <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-5 space-y-3">
-          <h2 className="text-lg font-bold text-slate-900">先發名單輸入</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-slate-900">先發名單輸入</h2>
+            {onGoToRoster && (
+              <button
+                type="button"
+                onClick={onGoToRoster}
+                className="min-h-[36px] px-3 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>
+                  {rosterPlayers.length > 0
+                    ? `管理球員名單（${rosterPlayers.length} 位）`
+                    : '前往登錄球員名單'}
+                </span>
+              </button>
+            )}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex p-1 bg-slate-100 rounded-xl">
               <button
@@ -414,6 +490,21 @@ export function LineupManager({
                 const hasCustomPos =
                   currentPos !== '' &&
                   !(POSITION_OPTIONS as readonly string[]).includes(currentPos);
+                const slotKey = `${activeSide}_${slot.order}`;
+                const useManualInput =
+                  rosterPlayers.length === 0 || Boolean(manualInputSlots[slotKey]);
+                const matchedRosterPlayer =
+                  rosterPlayers.find(
+                    (p) =>
+                      p.name === slot.name &&
+                      activeTeamName !== '' &&
+                      p.teamName.trim() === activeTeamName
+                  ) ??
+                  rosterPlayers.find(
+                    (p) => p.name === slot.name && p.number === slot.number
+                  ) ??
+                  rosterPlayers.find((p) => p.name === slot.name);
+
                 return (
                   <div
                     key={slot.order}
@@ -469,17 +560,148 @@ export function LineupManager({
                       />
                     </div>
 
-                    <div className="min-w-0">
-                      <input
-                        type="text"
-                        aria-label={`${slot.order}棒球員姓名`}
-                        placeholder="球員姓名"
-                        disabled={isCompleted}
-                        maxLength={40}
-                        value={slot.name}
-                        onChange={(e) => updateSlot(slot.order, 'name', e.target.value)}
-                        className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-emerald-700 disabled:bg-slate-100"
-                      />
+                    <div className="min-w-0 flex items-center gap-1">
+                      {useManualInput ? (
+                        <>
+                          <input
+                            type="text"
+                            aria-label={`${slot.order}棒球員姓名`}
+                            placeholder="球員姓名"
+                            disabled={isCompleted}
+                            maxLength={40}
+                            value={slot.name}
+                            onChange={(e) => updateSlot(slot.order, 'name', e.target.value)}
+                            className="flex-1 min-w-0 min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-emerald-700 disabled:bg-slate-100"
+                          />
+                          {rosterPlayers.length > 0 && !isCompleted && (
+                            <button
+                              type="button"
+                              title="改以選單選擇球員"
+                              aria-label={`第${slot.order}棒改以選單選擇`}
+                              onClick={() =>
+                                setManualInputSlots((prev) => ({
+                                  ...prev,
+                                  [slotKey]: false,
+                                }))
+                              }
+                              className="shrink-0 min-h-[38px] px-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                            >
+                              <ListFilter className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">選單</span>
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <div className="relative flex-1 min-w-0">
+                            <select
+                              aria-label={`${slot.order}棒選擇球員`}
+                              disabled={isCompleted}
+                              value={matchedRosterPlayer ? matchedRosterPlayer.id : '__current__'}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val === '__manual__') {
+                                  setManualInputSlots((prev) => ({
+                                    ...prev,
+                                    [slotKey]: true,
+                                  }));
+                                  return;
+                                }
+                                const selected = rosterPlayers.find((p) => p.id === val);
+                                if (selected) {
+                                  applyRosterPlayerToSlot(slot.order, selected);
+                                }
+                              }}
+                              className="w-full min-h-[38px] px-2 pr-7 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-transparent appearance-none focus:outline-none focus:border-emerald-700 disabled:bg-slate-100 cursor-pointer"
+                            >
+                              {!matchedRosterPlayer && (
+                                <option value="__current__" className="text-slate-900 bg-white">
+                                  {slot.name || '請選擇登錄球員...'}
+                                </option>
+                              )}
+                              {groupedRoster.teamMatched.length > 0 ? (
+                                <>
+                                  <optgroup
+                                    label={`${activeTeamName} 球員`}
+                                    className="text-slate-700 bg-white font-semibold"
+                                  >
+                                    {groupedRoster.teamMatched.map((p) => (
+                                      <option
+                                        key={p.id}
+                                        value={p.id}
+                                        className="text-slate-900 bg-white font-medium"
+                                      >
+                                        {p.number ? `#${p.number} ` : ''}
+                                        {p.name}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                  {groupedRoster.others.length > 0 && (
+                                    <optgroup
+                                      label="其他登錄球員"
+                                      className="text-slate-700 bg-white font-semibold"
+                                    >
+                                      {groupedRoster.others.map((p) => (
+                                        <option
+                                          key={p.id}
+                                          value={p.id}
+                                          className="text-slate-900 bg-white font-medium"
+                                        >
+                                          {p.number ? `#${p.number} ` : ''}
+                                          {p.name}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  )}
+                                </>
+                              ) : (
+                                groupedRoster.others.map((p) => (
+                                  <option
+                                    key={p.id}
+                                    value={p.id}
+                                    className="text-slate-900 bg-white font-medium"
+                                  >
+                                    {p.number ? `#${p.number} ` : ''}
+                                    {p.name}
+                                  </option>
+                                ))
+                              )}
+                              <option value="__manual__" className="text-slate-900 bg-white">
+                                手動輸入姓名...
+                              </option>
+                            </select>
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center px-2 text-xs sm:text-sm font-medium truncate ${
+                                slot.name ? 'text-slate-900' : 'text-slate-400'
+                              }`}
+                            >
+                              {slot.name || '請選擇登錄球員...'}
+                            </span>
+                            <ChevronDown
+                              aria-hidden="true"
+                              className="pointer-events-none w-3.5 h-3.5 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2"
+                            />
+                          </div>
+                          {!isCompleted && (
+                            <button
+                              type="button"
+                              title="手動輸入球員姓名"
+                              aria-label={`第${slot.order}棒手動輸入`}
+                              onClick={() =>
+                                setManualInputSlots((prev) => ({
+                                  ...prev,
+                                  [slotKey]: true,
+                                }))
+                              }
+                              className="shrink-0 min-h-[38px] px-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">手動</span>
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
                 );

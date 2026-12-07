@@ -123,3 +123,19 @@ export interface BatterStatsRow {
   slg: number;
   ops: number;
 }
+
+export interface CumulativeBatterStatsRow extends BatterStatsRow {
+  games: number;
+  teamNames: string[];
+}
+
+export interface RosterPlayerDoc {
+  id: string;
+  ownerId: string;
+  name: string;
+  number: string;
+  defaultPosition: string;
+  teamName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}

@@ -2,6 +2,7 @@ import type {
   BasesState,
   BatterStatsRow,
   BattingResultCode,
+  CumulativeBatterStatsRow,
   GameDoc,
   GameStateSnapshot,
   HalfInning,
@@ -890,4 +891,166 @@ export function formatPaShortResult(pa: PlateAppearanceDoc): string {
     default:
       return pa.result;
   }
+}
+
+export interface CumulativeStatsResult {
+  rows: CumulativeBatterStatsRow[];
+  totals: CumulativeBatterStatsRow;
+  gameCountWithPas: number;
+  totalPas: number;
+  teamOptions: string[];
+}
+
+export function computeCumulativeBattingStats(
+  games: GameDoc[],
+  pasByGame: Record<string, PlateAppearanceDoc[]>,
+  teamFilter = 'ALL'
+): CumulativeStatsResult {
+  const teamOptionsSet = new Set<string>();
+  const gameIdsWithFilteredPas = new Set<string>();
+  const filteredPasAll: PlateAppearanceDoc[] = [];
+
+  const playerMap = new Map<
+    string,
+    {
+      name: string;
+      numbers: string[];
+      teams: Set<string>;
+      gameIds: Set<string>;
+      pas: PlateAppearanceDoc[];
+    }
+  >();
+
+  for (const game of games) {
+    const gamePas = pasByGame[game.id] ?? [];
+    for (const pa of gamePas) {
+      const teamName =
+        (pa.teamSide === 'away' ? game.awayTeamName : game.homeTeamName).trim() ||
+        (pa.teamSide === 'away' ? '客隊' : '主隊');
+      teamOptionsSet.add(teamName);
+
+      if (teamFilter !== 'ALL' && teamName !== teamFilter) {
+        continue;
+      }
+
+      gameIdsWithFilteredPas.add(game.id);
+      filteredPasAll.push(pa);
+
+      const batterKey = pa.batterName.trim() || `${pa.battingOrder}棒`;
+      let entry = playerMap.get(batterKey);
+      if (!entry) {
+        entry = {
+          name: batterKey,
+          numbers: [],
+          teams: new Set<string>(),
+          gameIds: new Set<string>(),
+          pas: [],
+        };
+        playerMap.set(batterKey, entry);
+      }
+      const cleanNum = (pa.batterNumber || '').trim();
+      if (cleanNum && !entry.numbers.includes(cleanNum)) {
+        entry.numbers.push(cleanNum);
+      }
+      entry.teams.add(teamName);
+      entry.gameIds.add(game.id);
+      entry.pas.push(pa);
+    }
+  }
+
+  const rows: CumulativeBatterStatsRow[] = Array.from(playerMap.values()).map((entry) => {
+    const base = buildStatsRow(
+      0,
+      entry.name,
+      entry.numbers[entry.numbers.length - 1] ?? '',
+      '',
+      entry.pas,
+      false
+    );
+    return {
+      ...base,
+      games: entry.gameIds.size,
+      teamNames: Array.from(entry.teams),
+    };
+  });
+
+  const totals = rows.reduce<CumulativeBatterStatsRow>(
+    (acc, row) => ({
+      order: 0,
+      name: '全部合計',
+      number: '',
+      position: '',
+      games: gameIdsWithFilteredPas.size,
+      teamNames: [],
+      pa: acc.pa + row.pa,
+      ab: acc.ab + row.ab,
+      h: acc.h + row.h,
+      singles: acc.singles + row.singles,
+      doubles: acc.doubles + row.doubles,
+      triples: acc.triples + row.triples,
+      hr: acc.hr + row.hr,
+      rbi: acc.rbi + row.rbi,
+      r: filteredPasAll.reduce((s, p) => s + p.runsScored, 0),
+      bb: acc.bb + row.bb,
+      hbp: acc.hbp + row.hbp,
+      so: acc.so + row.so,
+      sf: acc.sf + row.sf,
+      sh: acc.sh + row.sh,
+      dp: acc.dp + row.dp,
+      errors: acc.errors + row.errors,
+      avg: 0,
+      obp: 0,
+      slg: 0,
+      ops: 0,
+    }),
+    {
+      order: 0,
+      name: '全部合計',
+      number: '',
+      position: '',
+      games: gameIdsWithFilteredPas.size,
+      teamNames: [],
+      pa: 0,
+      ab: 0,
+      h: 0,
+      singles: 0,
+      doubles: 0,
+      triples: 0,
+      hr: 0,
+      rbi: 0,
+      r: 0,
+      bb: 0,
+      hbp: 0,
+      so: 0,
+      sf: 0,
+      sh: 0,
+      dp: 0,
+      errors: 0,
+      avg: 0,
+      obp: 0,
+      slg: 0,
+      ops: 0,
+    }
+  );
+
+  const totalTb =
+    totals.singles + totals.doubles * 2 + totals.triples * 3 + totals.hr * 4;
+  totals.avg = totals.ab > 0 ? totals.h / totals.ab : 0;
+  const totalObpDenom = totals.ab + totals.bb + totals.hbp + totals.sf;
+  totals.obp =
+    totalObpDenom > 0 ? (totals.h + totals.bb + totals.hbp) / totalObpDenom : 0;
+  totals.slg = totals.ab > 0 ? totalTb / totals.ab : 0;
+  totals.ops = totals.obp + totals.slg;
+
+  const teamOptions = Array.from(teamOptionsSet).sort((a, b) =>
+    a.localeCompare(b, 'zh-Hant')
+  );
+
+  return {
+    rows,
+    totals,
+    gameCountWithPas: gameIdsWithFilteredPas.size,
+    totalPas: filteredPasAll.length,
+    teamOptions,
+  };
 }

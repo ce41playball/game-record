@@ -132,6 +132,52 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidRosterPlayer(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'number', 'defaultPosition', 'teamName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'number', 'defaultPosition', 'teamName',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.number is string && data.number.size() <= 10
+        && data.defaultPosition is string && data.defaultPosition in ['', '投', '捕', '一', '二', '三', '遊', '左', '中', '右', 'DH']
+        && data.teamName is string && data.teamName.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Roster Players Collection ---
+    match /rosterPlayers/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(playerId)
+        && isValidRosterPlayer(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(playerId)
+        && isValidRosterPlayer(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'number', 'defaultPosition', 'teamName', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isValidId(playerId)
+        && existing().ownerId == request.auth.uid;
+    }
+
     // --- Games Collection ---
     match /games/{gameId} {
       allow get: if isSignedIn() && isValidId(gameId) && existing().ownerId == request.auth.uid;
