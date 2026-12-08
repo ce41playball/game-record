@@ -56,6 +56,20 @@ export function RosterManager({
     [players]
   );
 
+  const duplicateNameSet = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of players) {
+      const trimmed = p.name.trim();
+      if (!trimmed) continue;
+      counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [n, count] of counts.entries()) {
+      if (count > 1) dups.add(n);
+    }
+    return dups;
+  }, [players]);
+
   const filteredPlayers = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return players.filter((p) => {
@@ -421,7 +435,13 @@ export function RosterManager({
                     </span>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-slate-900 truncate">
+                        <span
+                          className={`text-sm font-bold truncate ${
+                            duplicateNameSet.has(player.name.trim())
+                              ? 'px-2 py-0.5 rounded-md bg-red-600 text-white'
+                              : 'text-slate-900'
+                          }`}
+                        >
                           {player.name}
                         </span>
                         {player.defaultPosition && (

@@ -193,6 +193,20 @@ export function LineupManager({
     return { teamMatched, others };
   }, [rosterPlayers, activeTeamName]);
 
+  const duplicateNameSet = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of currentLineup) {
+      const trimmed = s.name.trim();
+      if (!trimmed) continue;
+      counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [n, count] of counts.entries()) {
+      if (count > 1) dups.add(n);
+    }
+    return dups;
+  }, [currentLineup]);
+
   function updateSlot(
     order: number,
     field: 'name' | 'number' | 'position',
@@ -504,6 +518,7 @@ export function LineupManager({
                     (p) => p.name === slot.name && p.number === slot.number
                   ) ??
                   rosterPlayers.find((p) => p.name === slot.name);
+                const isDuplicateName = duplicateNameSet.has(slot.name.trim());
 
                 return (
                   <div
@@ -571,7 +586,11 @@ export function LineupManager({
                             maxLength={40}
                             value={slot.name}
                             onChange={(e) => updateSlot(slot.order, 'name', e.target.value)}
-                            className="flex-1 min-w-0 min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-emerald-700 disabled:bg-slate-100"
+                            className={`flex-1 min-w-0 min-h-[38px] px-2.5 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none ${
+                              isDuplicateName
+                                ? 'border-red-700 bg-red-600 text-white placeholder:text-red-100 focus:border-red-800'
+                                : 'border-slate-300 bg-white text-slate-900 focus:border-emerald-700 disabled:bg-slate-100'
+                            }`}
                           />
                           {rosterPlayers.length > 0 && !isCompleted && (
                             <button
@@ -612,7 +631,11 @@ export function LineupManager({
                                   applyRosterPlayerToSlot(slot.order, selected);
                                 }
                               }}
-                              className="w-full min-h-[38px] px-2 pr-7 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-transparent appearance-none focus:outline-none focus:border-emerald-700 disabled:bg-slate-100 cursor-pointer"
+                              className={`w-full min-h-[38px] px-2 pr-7 rounded-lg border text-xs sm:text-sm font-medium text-transparent appearance-none focus:outline-none cursor-pointer ${
+                                isDuplicateName
+                                  ? 'border-red-700 bg-red-600 focus:border-red-800'
+                                  : 'border-slate-300 bg-white focus:border-emerald-700 disabled:bg-slate-100'
+                              }`}
                             >
                               {!matchedRosterPlayer && (
                                 <option value="__current__" className="text-slate-900 bg-white">
@@ -673,14 +696,20 @@ export function LineupManager({
                             <span
                               aria-hidden="true"
                               className={`pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center px-2 text-xs sm:text-sm font-medium truncate ${
-                                slot.name ? 'text-slate-900' : 'text-slate-400'
+                                isDuplicateName
+                                  ? 'text-white font-bold'
+                                  : slot.name
+                                  ? 'text-slate-900'
+                                  : 'text-slate-400'
                               }`}
                             >
                               {slot.name || '請選擇登錄球員...'}
                             </span>
                             <ChevronDown
                               aria-hidden="true"
-                              className="pointer-events-none w-3.5 h-3.5 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2"
+                              className={`pointer-events-none w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 ${
+                                isDuplicateName ? 'text-white' : 'text-slate-500'
+                              }`}
                             />
                           </div>
                           {!isCompleted && (
