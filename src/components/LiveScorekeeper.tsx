@@ -7,7 +7,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   advanceBaseRunners,
   BATTING_RESULTS,
@@ -34,6 +34,7 @@ import type {
   HitDirection,
   HitType,
   PlateAppearanceDoc,
+  RosterPlayerDoc,
   TeamSide,
 } from '../types/baseball';
 import { BaseballDiamond } from './BaseballDiamond';
@@ -43,8 +44,26 @@ interface LiveScorekeeperProps {
   game: GameDoc;
   pas: PlateAppearanceDoc[];
   uid: string;
+  rosterPlayers?: RosterPlayerDoc[];
   onOpenReport: () => void;
   onNotify: (msg: string) => void;
+}
+
+function compareRosterByJersey(a: RosterPlayerDoc, b: RosterPlayerDoc): number {
+  const numStrA = a.number.trim();
+  const numStrB = b.number.trim();
+  const numA = Number.parseInt(numStrA, 10);
+  const numB = Number.parseInt(numStrB, 10);
+  const hasNumA = numStrA !== '' && !Number.isNaN(numA);
+  const hasNumB = numStrB !== '' && !Number.isNaN(numB);
+  if (hasNumA && hasNumB) {
+    if (numA !== numB) return numA - numB;
+    const strCmp = numStrA.localeCompare(numStrB, 'zh-Hant');
+    if (strCmp !== 0) return strCmp;
+  } else if (hasNumA !== hasNumB) {
+    return hasNumA ? -1 : 1;
+  }
+  return a.name.localeCompare(b.name, 'zh-Hant');
 }
 
 type BaseKey = keyof BasesState;
@@ -170,6 +189,7 @@ export function LiveScorekeeper({
   game,
   pas,
   uid,
+  rosterPlayers = [],
   onOpenReport,
   onNotify,
 }: LiveScorekeeperProps) {
@@ -216,6 +236,7 @@ export function LiveScorekeeper({
   });
   const [editBatterName, setEditBatterName] = useState('');
   const [editBatterNumber, setEditBatterNumber] = useState('');
+  const [pinchRosterId, setPinchRosterId] = useState('');
   const [pinchHitterName, setPinchHitterName] = useState('');
   const [pinchHitterNumber, setPinchHitterNumber] = useState('');
   const [savingBatter, setSavingBatter] = useState(false);
@@ -522,6 +543,7 @@ export function LiveScorekeeper({
     setEditTarget({ side, index });
     setEditBatterName(target.name);
     setEditBatterNumber(target.number);
+    setPinchRosterId('');
     setPinchHitterName('');
     setPinchHitterNumber('');
     setShowBatterModal(true);
@@ -602,7 +624,21 @@ export function LiveScorekeeper({
   const recentPas = [...pas].reverse().slice(0, 6);
   const lastPa = pas.length > 0 ? pas[pas.length - 1] : null;
   const editTargetLineup = editTarget.side === 'away' ? game.awayLineup : game.homeLineup;
+  const editTargetTeamName = (
+    editTarget.side === 'away' ? game.awayTeamName : game.homeTeamName
+  ).trim();
   const editPrevPlayers = editTargetLineup[editTarget.index]?.previousPlayers ?? [];
+
+  const pinchRosterGroups = useMemo(() => {
+    const teamPlayers = rosterPlayers
+      .filter((p) => p.teamName.trim() === editTargetTeamName)
+      .sort(compareRosterByJersey);
+    const otherPlayers = rosterPlayers
+      .filter((p) => p.teamName.trim() !== editTargetTeamName)
+      .sort(compareRosterByJersey);
+    return { teamPlayers, otherPlayers };
+  }, [rosterPlayers, editTargetTeamName]);
+
   const inferredBaseRunners = inferCurrentBaseRunners(game, pas);
   const currentBaseRunners = {
     first:
@@ -1739,33 +1775,112 @@ export function LiveScorekeeper({
             <div className="pt-3 border-t border-slate-200 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-amber-800">代打換人（選填）</span>
-                <span className="text-[11px] text-slate-500">輸入後將由代打接替此棒次</span>
+                <span className="text-[11px] text-slate-500">可從登錄名單選擇或手動輸入</span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
-                <label className="col-span-2 block space-y-1.5">
-                  <span className="text-xs font-semibold text-slate-700">代打球員姓名</span>
-                  <input
-                    type="text"
-                    maxLength={40}
-                    placeholder="輸入代打姓名"
-                    value={pinchHitterName}
-                    onChange={(e) => setPinchHitterName(e.target.value)}
-                    className="w-full min-h-[48px] px-3 rounded-xl border border-amber-300 bg-amber-50/40 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-600 focus:bg-white"
-                  />
+              <div className="space-y-2.5">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-slate-700">從登錄名單選擇代打球員</span>
+                  <div className="relative">
+                    <select
+                      aria-label="從登錄名單選擇代打球員"
+                      value={pinchRosterId}
+                      disabled={rosterPlayers.length === 0}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setPinchRosterId(nextId);
+                        if (!nextId) {
+                          setPinchHitterName('');
+                          setPinchHitterNumber('');
+                          return;
+                        }
+                        const picked = rosterPlayers.find((p) => p.id === nextId);
+                        if (picked) {
+                          setPinchHitterName(picked.name);
+                          setPinchHitterNumber(picked.number);
+                        }
+                      }}
+                      className={`w-full min-h-[44px] pl-3 pr-9 rounded-xl border border-amber-300 bg-amber-50/40 text-sm font-medium appearance-none cursor-pointer focus:outline-none focus:border-amber-600 focus:bg-white disabled:opacity-60 disabled:cursor-not-allowed ${
+                        pinchRosterId ? 'text-slate-900' : 'text-slate-500'
+                      }`}
+                    >
+                      <option value="">
+                        {rosterPlayers.length === 0
+                          ? '尚無登錄球員（請於下方手動輸入）'
+                          : '— 選擇登錄名單球員（或於下方手動輸入）—'}
+                      </option>
+                      {pinchRosterGroups.teamPlayers.length > 0 && (
+                        <optgroup label={editTargetTeamName || '本隊球員'}>
+                          {pinchRosterGroups.teamPlayers.map((rp) => (
+                            <option key={rp.id} value={rp.id} className="text-slate-900">
+                              {rp.number ? `#${rp.number} ` : ''}
+                              {rp.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {pinchRosterGroups.otherPlayers.length > 0 && (
+                        <optgroup label="其他登錄球員">
+                          {pinchRosterGroups.otherPlayers.map((rp) => (
+                            <option key={rp.id} value={rp.id} className="text-slate-900">
+                              {rp.number ? `#${rp.number} ` : ''}
+                              {rp.name}
+                              {rp.teamName ? `（${rp.teamName}）` : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className="w-4 h-4 text-amber-700 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"
+                    />
+                  </div>
                 </label>
 
-                <label className="col-span-1 block space-y-1.5">
-                  <span className="text-xs font-semibold text-slate-700">代打背號</span>
-                  <input
-                    type="text"
-                    maxLength={10}
-                    placeholder="背號"
-                    value={pinchHitterNumber}
-                    onChange={(e) => setPinchHitterNumber(e.target.value)}
-                    className="w-full min-h-[48px] px-3 rounded-xl border border-amber-300 bg-amber-50/40 text-base font-mono-tabular text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-600 focus:bg-white"
-                  />
-                </label>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <label className="col-span-2 block space-y-1.5">
+                    <span className="text-xs font-semibold text-slate-700">代打球員姓名（手動輸入）</span>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      placeholder="輸入代打姓名"
+                      value={pinchHitterName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPinchHitterName(val);
+                        if (pinchRosterId) {
+                          const currentPicked = rosterPlayers.find((p) => p.id === pinchRosterId);
+                          if (!currentPicked || currentPicked.name !== val) {
+                            setPinchRosterId('');
+                          }
+                        }
+                      }}
+                      className="w-full min-h-[48px] px-3 rounded-xl border border-amber-300 bg-amber-50/40 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-600 focus:bg-white"
+                    />
+                  </label>
+
+                  <label className="col-span-1 block space-y-1.5">
+                    <span className="text-xs font-semibold text-slate-700">代打背號</span>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      placeholder="背號"
+                      value={pinchHitterNumber}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPinchHitterNumber(val);
+                        if (pinchRosterId) {
+                          const currentPicked = rosterPlayers.find((p) => p.id === pinchRosterId);
+                          if (!currentPicked || currentPicked.number !== val) {
+                            setPinchRosterId('');
+                          }
+                        }
+                      }}
+                      className="w-full min-h-[48px] px-3 rounded-xl border border-amber-300 bg-amber-50/40 text-base font-mono-tabular text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-600 focus:bg-white"
+                    />
+                  </label>
+                </div>
               </div>
             </div>
 

@@ -1,6 +1,7 @@
-import { ArrowUpDown, BarChart3, ChevronDown, ChevronUp, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { ArrowUpDown, BarChart3, ChevronDown, ChevronUp, Download, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { computeCumulativeBattingStats, formatAvg } from '../lib/baseballEngine';
+import { downloadCumulativeStatsCsv } from '../lib/csvExport';
 import { deleteGameAndLogs, fetchGamePlateAppearancesOnce } from '../lib/gameService';
 import type { GameDoc, PlateAppearanceDoc } from '../types/baseball';
 
@@ -152,6 +153,20 @@ export function GamesHub({
     }
   }
 
+  function handleExportCumulativeStats() {
+    if (displayedRows.length === 0) return;
+    downloadCumulativeStatsCsv({
+      rows: displayedRows,
+      totals: cumulative.totals,
+      gameCountWithPas: cumulative.gameCountWithPas,
+      totalPas: cumulative.totalPas,
+      statusFilter,
+      teamFilter,
+      includeTotals: searchTerm.trim() === '',
+    });
+    onNotify('已匯出累計打擊成績 CSV 檔案');
+  }
+
   return (
     <div className="space-y-6">
       {/* 所有比賽場次累積打擊成績 */}
@@ -160,7 +175,7 @@ export function GamesHub({
           <div>
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <BarChart3 className="w-5 h-5 text-emerald-700" />
-              <span>所有比賽場次累積打擊成績</span>
+              <span>累計打擊成績</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 font-mono-tabular">
               統計 <span className="font-bold text-slate-700">{cumulative.gameCountWithPas}</span> 場有記錄比賽 · 共{' '}
@@ -169,15 +184,27 @@ export function GamesHub({
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={loadingStats}
-            onClick={() => void loadAllGamePas(true)}
-            className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingStats ? 'animate-spin' : ''}`} />
-            <span>{loadingStats ? '統計中...' : '重新整理統計'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={loadingStats || displayedRows.length === 0}
+              onClick={handleExportCumulativeStats}
+              className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>匯出打擊成績</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={loadingStats}
+              onClick={() => void loadAllGamePas(true)}
+              className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingStats ? 'animate-spin' : ''}`} />
+              <span>{loadingStats ? '統計中...' : '重新整理統計'}</span>
+            </button>
+          </div>
         </div>
 
         {/* 篩選與排序控制列 */}

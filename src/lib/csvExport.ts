@@ -1,4 +1,9 @@
-import type { BatterStatsRow, GameDoc, PlateAppearanceDoc } from '../types/baseball';
+import type {
+  BatterStatsRow,
+  CumulativeBatterStatsRow,
+  GameDoc,
+  PlateAppearanceDoc,
+} from '../types/baseball';
 import {
   computeTeamStats,
   formatAvg,
@@ -195,4 +200,120 @@ export function buildGameSummaryText(game: GameDoc, pas: PlateAppearanceDoc[]): 
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+export function buildCumulativeStatsCsvContent(options: {
+  rows: CumulativeBatterStatsRow[];
+  totals: CumulativeBatterStatsRow;
+  gameCountWithPas: number;
+  totalPas: number;
+  statusFilter: 'all' | 'completed';
+  teamFilter: string;
+  includeTotals: boolean;
+}): string {
+  const {
+    rows,
+    totals,
+    gameCountWithPas,
+    totalPas,
+    statusFilter,
+    teamFilter,
+    includeTotals,
+  } = options;
+
+  const lines: string[] = [];
+  lines.push('累計打擊成績統計報表');
+  lines.push(`統計範圍,${statusFilter === 'completed' ? '僅已結束場次' : '全部場次'}`);
+  lines.push(`隊伍篩選,${csvEscape(teamFilter === 'ALL' ? '全部隊伍' : teamFilter)}`);
+  lines.push(`統計場次數,${gameCountWithPas}`);
+  lines.push(`累計總打席,${totalPas}`);
+  lines.push('');
+
+  lines.push(
+    '背號,球員姓名,隊伍,出賽場次,打席(PA),打數(AB),安打(H),一安(1B),二安(2B),三安(3B),全壘打(HR),打點(RBI),四壞(BB),觸身(HBP),三振(SO),打擊率(AVG),上壘率(OBP),長打率(SLG),OPS'
+  );
+
+  for (const r of rows) {
+    lines.push(
+      [
+        r.number || '-',
+        r.name,
+        r.teamNames.join(' / ') || '-',
+        r.games,
+        r.pa,
+        r.ab,
+        r.h,
+        r.singles,
+        r.doubles,
+        r.triples,
+        r.hr,
+        r.rbi,
+        r.bb,
+        r.hbp,
+        r.so,
+        formatAvg(r.avg),
+        formatAvg(r.obp),
+        formatAvg(r.slg),
+        formatAvg(r.ops),
+      ]
+        .map(csvEscape)
+        .join(',')
+    );
+  }
+
+  if (includeTotals) {
+    lines.push(
+      [
+        '-',
+        '全部合計',
+        teamFilter === 'ALL' ? '全部隊伍' : teamFilter,
+        totals.games,
+        totals.pa,
+        totals.ab,
+        totals.h,
+        totals.singles,
+        totals.doubles,
+        totals.triples,
+        totals.hr,
+        totals.rbi,
+        totals.bb,
+        totals.hbp,
+        totals.so,
+        formatAvg(totals.avg),
+        formatAvg(totals.obp),
+        formatAvg(totals.slg),
+        formatAvg(totals.ops),
+      ]
+        .map(csvEscape)
+        .join(',')
+    );
+  }
+
+  return '\uFEFF' + lines.join('\r\n');
+}
+
+export function downloadCumulativeStatsCsv(options: {
+  rows: CumulativeBatterStatsRow[];
+  totals: CumulativeBatterStatsRow;
+  gameCountWithPas: number;
+  totalPas: number;
+  statusFilter: 'all' | 'completed';
+  teamFilter: string;
+  includeTotals: boolean;
+}): void {
+  const csv = buildCumulativeStatsCsvContent(options);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const teamTag =
+    options.teamFilter === 'ALL'
+      ? '全部隊伍'
+      : options.teamFilter.replace(/[^a-zA-Z0-9\u4e00-\u9fff_-]/g, '_');
+  const dateTag = new Date().toISOString().slice(0, 10);
+  link.href = url;
+  link.download = `累計打擊成績_${teamTag}_${dateTag}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

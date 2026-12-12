@@ -249,6 +249,7 @@ function ScorekeeperShell() {
             game={activeGame}
             pas={pas}
             uid={user.uid}
+            rosterPlayers={rosterPlayers}
             onOpenReport={() => setActiveTab('report')}
             onNotify={showToast}
           />
