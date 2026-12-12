@@ -24,7 +24,7 @@ export function AuthGate() {
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between px-4 py-8 sm:px-6 lg:px-8">
       <header className="max-w-5xl w-full mx-auto flex items-center justify-between">
         <span className="font-display text-2xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap">
-          棒球打擊計分板
+          棒球賽紀錄板
         </span>
         <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
           高對比日間模式 · 雲端同步
