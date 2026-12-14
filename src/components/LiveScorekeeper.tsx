@@ -253,6 +253,8 @@ export function LiveScorekeeper({
   );
   const [editingRunnerBase, setEditingRunnerBase] = useState<BaseKey | null>(null);
   const [draftRunnerName, setDraftRunnerName] = useState('');
+  const [pinchRunnerRosterId, setPinchRunnerRosterId] = useState('');
+  const [pinchRunnerNumber, setPinchRunnerNumber] = useState('');
   const [isPinchRunner, setIsPinchRunner] = useState(false);
   const [isChangeRunner, setIsChangeRunner] = useState(false);
   const [selectedQuickRunner, setSelectedQuickRunner] = useState<string | null>(null);
@@ -639,6 +641,19 @@ export function LiveScorekeeper({
     return { teamPlayers, otherPlayers };
   }, [rosterPlayers, editTargetTeamName]);
 
+  const activeTeamName = (
+    activeSide === 'away' ? game.awayTeamName : game.homeTeamName
+  ).trim();
+  const runnerRosterGroups = useMemo(() => {
+    const teamPlayers = rosterPlayers
+      .filter((p) => p.teamName.trim() === activeTeamName)
+      .sort(compareRosterByJersey);
+    const otherPlayers = rosterPlayers
+      .filter((p) => p.teamName.trim() !== activeTeamName)
+      .sort(compareRosterByJersey);
+    return { teamPlayers, otherPlayers };
+  }, [rosterPlayers, activeTeamName]);
+
   const inferredBaseRunners = inferCurrentBaseRunners(game, pas);
   const currentBaseRunners = {
     first:
@@ -702,6 +717,8 @@ export function LiveScorekeeper({
     setIsChangeRunner(false);
     setSelectedQuickRunner(null);
     setDraftRunnerName('');
+    setPinchRunnerRosterId('');
+    setPinchRunnerNumber('');
   }
 
   async function handleSaveRunnerName(customName?: string) {
@@ -733,7 +750,7 @@ export function LiveScorekeeper({
             },
           ],
           name: nextName,
-          number: '',
+          number: pinchRunnerNumber.trim().slice(0, 10),
           position: '代跑',
           enteredInning: game.inning,
           enteredAfterSeq: game.paCount,
@@ -789,6 +806,28 @@ export function LiveScorekeeper({
     } finally {
       setSavingRunner(false);
     }
+  }
+
+  function renderRunnerSwitchButton(key: BaseKey, label: string, extraClass = '') {
+    const runnerName = previewBaseRunners[key];
+    return (
+      <button
+        key={key}
+        type="button"
+        disabled={isCompleted}
+        onClick={() => openRunnerEditor(key)}
+        title={`點擊變更${label}跑者姓名`}
+        className={`inline-flex items-center justify-center gap-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+          runnerName
+            ? 'bg-amber-50 border-amber-300 text-slate-800 hover:border-amber-500'
+            : 'bg-white border-dashed border-slate-300 text-slate-500 hover:border-slate-500'
+        } ${isCompleted ? 'cursor-default' : 'cursor-pointer'} ${extraClass}`}
+      >
+        <span className="font-bold text-amber-900 shrink-0">{label}</span>
+        <span className="truncate">{runnerName || '設定跑者'}</span>
+        {!isCompleted && <Pencil className="w-2.5 h-2.5 opacity-60 shrink-0" />}
+      </button>
+    );
   }
 
   return (
@@ -1203,13 +1242,18 @@ export function LiveScorekeeper({
             className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-500">
-                第三區塊 · 選擇打擊結果
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-500">
+                  第三區塊 · 選擇打擊結果
+                </div>
+                <p className="text-xs font-semibold text-emerald-800 truncate mt-0.5">
+                  目前打擊：{activeBatter.order ?? activeBatterIdx + 1}棒 {activeBatter.name}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={onOpenReport}
-                className="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <BarChart3 className="w-3.5 h-3.5 text-emerald-700" />
                 <span>匯出統計報告</span>
@@ -1463,36 +1507,24 @@ export function LiveScorekeeper({
                       <span className="text-[11px] font-medium text-slate-500">
                         更換跑者
                       </span>
-                      <div className="flex flex-wrap items-center justify-center gap-1.5">
-                        {(
-                          [
-                            { key: 'first', label: '一壘' },
-                            { key: 'second', label: '二壘' },
-                            { key: 'third', label: '三壘' },
-                          ] as const
-                        )
-                          .filter(({ key }) => basesAfter[key])
-                          .map(({ key, label }) => {
-                            const runnerName = previewBaseRunners[key];
-                            return (
-                              <button
-                                key={key}
-                                type="button"
-                                disabled={isCompleted}
-                                onClick={() => openRunnerEditor(key)}
-                                title={`點擊變更${label}跑者姓名`}
-                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
-                                  runnerName
-                                    ? 'bg-amber-50 border-amber-300 text-slate-800 hover:border-amber-500'
-                                    : 'bg-white border-dashed border-slate-300 text-slate-500 hover:border-slate-500'
-                                } ${isCompleted ? 'cursor-default' : 'cursor-pointer'}`}
-                              >
-                                <span className="font-bold text-amber-900">{label}</span>
-                                <span>{runnerName || '設定跑者'}</span>
-                                {!isCompleted && <Pencil className="w-2.5 h-2.5 opacity-60" />}
-                              </button>
-                            );
-                          })}
+                      <div className="w-full max-w-[300px] space-y-1.5">
+                        {basesAfter.second && (
+                          <div className="flex justify-center">
+                            {renderRunnerSwitchButton(
+                              'second',
+                              '二壘',
+                              'w-[calc(50%-0.1875rem)]'
+                            )}
+                          </div>
+                        )}
+                        {(basesAfter.third || basesAfter.first) && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {basesAfter.third &&
+                              renderRunnerSwitchButton('third', '三壘', 'col-start-1 w-full')}
+                            {basesAfter.first &&
+                              renderRunnerSwitchButton('first', '一壘', 'col-start-2 w-full')}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1998,7 +2030,7 @@ export function LiveScorekeeper({
               </button>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <span className="block text-xs font-semibold text-slate-700">
                 代跑者姓名（目前跑者：{previewBaseRunners[editingRunnerBase] || '未設定'}）
               </span>
@@ -2016,6 +2048,9 @@ export function LiveScorekeeper({
                           setSelectedQuickRunner(null);
                           setDraftRunnerName('');
                         }
+                      } else {
+                        setPinchRunnerRosterId('');
+                        setPinchRunnerNumber('');
                       }
                     }}
                     className="w-4 h-4 accent-emerald-700 cursor-pointer"
@@ -2031,11 +2066,80 @@ export function LiveScorekeeper({
                   placeholder={isPinchRunner ? '輸入代跑者姓名' : '請先勾選左側更換代跑'}
                   value={isPinchRunner ? draftRunnerName : ''}
                   onChange={(e) => {
-                    setDraftRunnerName(e.target.value);
+                    const val = e.target.value;
+                    setDraftRunnerName(val);
                     setSelectedQuickRunner(null);
+                    if (pinchRunnerRosterId) {
+                      const currentPicked = rosterPlayers.find(
+                        (p) => p.id === pinchRunnerRosterId
+                      );
+                      if (!currentPicked || currentPicked.name !== val) {
+                        setPinchRunnerRosterId('');
+                        setPinchRunnerNumber('');
+                      }
+                    }
                   }}
                   aria-label="代跑者姓名"
                   className="flex-1 min-w-0 min-h-[48px] px-3 rounded-xl border border-slate-300 text-base font-medium text-slate-900 focus:outline-none focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                />
+              </div>
+
+              <div className="relative">
+                <select
+                  aria-label="從登錄名單選擇代跑球員"
+                  value={isPinchRunner ? pinchRunnerRosterId : ''}
+                  disabled={rosterPlayers.length === 0}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setPinchRunnerRosterId(nextId);
+                    if (!nextId) {
+                      setDraftRunnerName('');
+                      setPinchRunnerNumber('');
+                      return;
+                    }
+                    const picked = rosterPlayers.find((p) => p.id === nextId);
+                    if (picked) {
+                      setIsPinchRunner(true);
+                      setIsChangeRunner(false);
+                      setSelectedQuickRunner(null);
+                      setDraftRunnerName(picked.name);
+                      setPinchRunnerNumber(picked.number);
+                    }
+                  }}
+                  className={`w-full min-h-[44px] pl-3 pr-9 rounded-xl border border-slate-300 bg-slate-50 text-sm font-medium appearance-none cursor-pointer focus:outline-none focus:border-emerald-700 focus:bg-white disabled:opacity-60 disabled:cursor-not-allowed ${
+                    isPinchRunner && pinchRunnerRosterId ? 'text-slate-900' : 'text-slate-500'
+                  }`}
+                >
+                  <option value="">
+                    {rosterPlayers.length === 0
+                      ? '尚無登錄球員（請於上方手動輸入）'
+                      : '— 或從登錄名單選擇代跑球員 —'}
+                  </option>
+                  {runnerRosterGroups.teamPlayers.length > 0 && (
+                    <optgroup label={activeTeamName || '本隊球員'}>
+                      {runnerRosterGroups.teamPlayers.map((rp) => (
+                        <option key={rp.id} value={rp.id} className="text-slate-900">
+                          {rp.number ? `#${rp.number} ` : ''}
+                          {rp.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {runnerRosterGroups.otherPlayers.length > 0 && (
+                    <optgroup label="其他登錄球員">
+                      {runnerRosterGroups.otherPlayers.map((rp) => (
+                        <option key={rp.id} value={rp.id} className="text-slate-900">
+                          {rp.number ? `#${rp.number} ` : ''}
+                          {rp.name}
+                          {rp.teamName ? `（${rp.teamName}）` : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"
                 />
               </div>
             </div>
@@ -2051,6 +2155,8 @@ export function LiveScorekeeper({
                       setIsChangeRunner(checked);
                       if (checked) {
                         setIsPinchRunner(false);
+                        setPinchRunnerRosterId('');
+                        setPinchRunnerNumber('');
                         setDraftRunnerName(selectedQuickRunner ?? '');
                       } else {
                         setSelectedQuickRunner(null);
