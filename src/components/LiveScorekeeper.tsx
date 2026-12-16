@@ -1505,7 +1505,7 @@ export function LiveScorekeeper({
                   (basesAfter.first || basesAfter.second || basesAfter.third) && (
                     <div className="flex flex-col items-center gap-1.5 -mt-1">
                       <span className="text-[11px] font-medium text-slate-500">
-                        更換跑者
+                        更換代跑者
                       </span>
                       <div className="w-full max-w-[300px] space-y-1.5">
                         {basesAfter.second && (

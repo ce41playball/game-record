@@ -567,6 +567,19 @@ export function PostGameReport({ game, pas, onNotify }: PostGameReportProps) {
                       )}{' '}
                       {pa.batterName}
                     </span>
+                    {pa.prevState?.bases && (
+                      <span
+                        className={`text-xs font-medium ${
+                          pa.prevState.bases.first ||
+                          pa.prevState.bases.second ||
+                          pa.prevState.bases.third
+                            ? 'text-amber-800'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        （{formatBasesSummary(pa.prevState.bases)}）
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-xs sm:text-sm">
                     <span className="font-bold text-emerald-700">
