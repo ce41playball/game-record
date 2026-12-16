@@ -857,16 +857,16 @@ export function LiveScorekeeper({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-500">
-                第一區塊 · 局數與三出局自動換局
+                目前局數與三出局自動換局
               </div>
               {!isCompleted && (
                 <button
                   type="button"
                   onClick={openInningEditor}
-                  className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="min-h-[44px] px-3 rounded-xl border border-yellow-300 bg-yellow-100 hover:bg-yellow-200 text-xs font-semibold text-slate-900 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>選擇局號</span>
+                  <span>調整局數</span>
                   <ChevronDown className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -946,7 +946,7 @@ export function LiveScorekeeper({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-500">
-                第二區塊 · 主客隊打序（點擊球員可編輯）
+                主客隊打序（點擊球員可編輯代打）
               </div>
               <span className="font-mono-tabular text-xs text-slate-500">
                 {game.paCount} 打席
@@ -1360,7 +1360,7 @@ export function LiveScorekeeper({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-500">
-                第四區塊 · 打點、得分、壘包狀況與造成出局數
+                打點、得分、壘包狀況與造成出局數
               </div>
               {selectedResult ? (
                 <span className="text-xs font-bold text-emerald-700">
