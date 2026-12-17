@@ -921,6 +921,8 @@ export function computeCumulativeBattingStats(
     }
   >();
 
+  const runsMap = new Map<string, number>();
+
   for (const game of games) {
     const gamePas = pasByGame[game.id] ?? [];
     for (const pa of gamePas) {
@@ -955,6 +957,35 @@ export function computeCumulativeBattingStats(
       entry.teams.add(teamName);
       entry.gameIds.add(game.id);
       entry.pas.push(pa);
+
+      if (Array.isArray(pa.scoredRunners) && pa.scoredRunners.length > 0) {
+        for (const rawScorer of pa.scoredRunners) {
+          const scorerName = typeof rawScorer === 'string' ? rawScorer.trim() : '';
+          if (!scorerName) continue;
+          runsMap.set(scorerName, (runsMap.get(scorerName) ?? 0) + 1);
+          if (
+            scorerName !== '一壘跑者' &&
+            scorerName !== '二壘跑者' &&
+            scorerName !== '三壘跑者'
+          ) {
+            let scorerEntry = playerMap.get(scorerName);
+            if (!scorerEntry) {
+              scorerEntry = {
+                name: scorerName,
+                numbers: [],
+                teams: new Set<string>(),
+                gameIds: new Set<string>(),
+                pas: [],
+              };
+              playerMap.set(scorerName, scorerEntry);
+            }
+            scorerEntry.teams.add(teamName);
+            scorerEntry.gameIds.add(game.id);
+          }
+        }
+      } else if (pa.result === 'HR') {
+        runsMap.set(batterKey, (runsMap.get(batterKey) ?? 0) + 1);
+      }
     }
   }
 
@@ -969,6 +1000,7 @@ export function computeCumulativeBattingStats(
     );
     return {
       ...base,
+      r: runsMap.get(entry.name) ?? 0,
       games: entry.gameIds.size,
       teamNames: Array.from(entry.teams),
     };

@@ -14,7 +14,7 @@ interface GamesHubProps {
   onNotify: (msg: string) => void;
 }
 
-type SortKey = 'avg' | 'ops' | 'h' | 'hr' | 'rbi' | 'pa' | 'games';
+type SortKey = 'avg' | 'ops' | 'h' | 'hr' | 'rbi' | 'r' | 'pa' | 'games';
 
 const gamePasCache = new Map<string, { paCount: number; pas: PlateAppearanceDoc[] }>();
 
@@ -128,6 +128,8 @@ export function GamesHub({
         if (b.hr !== a.hr) return b.hr - a.hr;
       } else if (sortBy === 'rbi') {
         if (b.rbi !== a.rbi) return b.rbi - a.rbi;
+      } else if (sortBy === 'r') {
+        if (b.r !== a.r) return b.r - a.r;
       } else if (sortBy === 'pa') {
         if (b.pa !== a.pa) return b.pa - a.pa;
       } else if (sortBy === 'games') {
@@ -277,6 +279,7 @@ export function GamesHub({
                 <option value="h">依安打數 H</option>
                 <option value="hr">依全壘打 HR</option>
                 <option value="rbi">依打點 RBI</option>
+                <option value="r">依得分 R</option>
                 <option value="pa">依打席 PA</option>
                 <option value="games">依出賽場次</option>
               </select>
@@ -312,6 +315,7 @@ export function GamesHub({
                     <th className="py-2 px-2 text-center whitespace-nowrap">3B</th>
                     <th className="py-2 px-2 text-center whitespace-nowrap">HR</th>
                     <th className="py-2 px-2 text-center whitespace-nowrap">RBI</th>
+                    <th className="py-2 px-2 text-center whitespace-nowrap font-bold text-amber-800">R</th>
                     <th className="py-2 px-2 text-center whitespace-nowrap">BB</th>
                     <th className="py-2 px-2 text-center whitespace-nowrap">HBP</th>
                     <th className="py-2 px-2 text-center whitespace-nowrap">SO</th>
@@ -354,6 +358,9 @@ export function GamesHub({
                     <td className="py-2.5 px-2 text-center font-semibold text-slate-900">
                       {row.rbi}
                     </td>
+                    <td className="py-2.5 px-2 text-center font-semibold text-amber-800">
+                      {row.r}
+                    </td>
                     <td className="py-2.5 px-2 text-center text-slate-600">{row.bb}</td>
                     <td className="py-2.5 px-2 text-center text-slate-600">{row.hbp}</td>
                     <td className="py-2.5 px-2 text-center text-slate-600">{row.so}</td>
@@ -389,6 +396,7 @@ export function GamesHub({
                     <td className="py-2.5 px-2 text-center">{cumulative.totals.triples}</td>
                     <td className="py-2.5 px-2 text-center">{cumulative.totals.hr}</td>
                     <td className="py-2.5 px-2 text-center">{cumulative.totals.rbi}</td>
+                    <td className="py-2.5 px-2 text-center text-amber-800">{cumulative.totals.r}</td>
                     <td className="py-2.5 px-2 text-center">{cumulative.totals.bb}</td>
                     <td className="py-2.5 px-2 text-center">{cumulative.totals.hbp}</td>
                     <td className="py-2.5 px-2 text-center">{cumulative.totals.so}</td>

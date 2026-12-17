@@ -230,7 +230,7 @@ export function buildCumulativeStatsCsvContent(options: {
   lines.push('');
 
   lines.push(
-    '背號,球員姓名,隊伍,出賽場次,打席(PA),打數(AB),安打(H),一安(1B),二安(2B),三安(3B),全壘打(HR),打點(RBI),四壞(BB),觸身(HBP),三振(SO),打擊率(AVG),上壘率(OBP),長打率(SLG),OPS'
+    '背號,球員姓名,隊伍,出賽場次,打席(PA),打數(AB),安打(H),一安(1B),二安(2B),三安(3B),全壘打(HR),打點(RBI),得分(R),四壞(BB),觸身(HBP),三振(SO),打擊率(AVG),上壘率(OBP),長打率(SLG),OPS'
   );
 
   for (const r of rows) {
@@ -248,6 +248,7 @@ export function buildCumulativeStatsCsvContent(options: {
         r.triples,
         r.hr,
         r.rbi,
+        r.r,
         r.bb,
         r.hbp,
         r.so,
@@ -276,6 +277,7 @@ export function buildCumulativeStatsCsvContent(options: {
         totals.triples,
         totals.hr,
         totals.rbi,
+        totals.r,
         totals.bb,
         totals.hbp,
         totals.so,
