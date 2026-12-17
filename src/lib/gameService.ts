@@ -173,6 +173,7 @@ export interface RecordPlateAppearanceInput {
   hitType?: HitType | null;
   rbi: number;
   runsScored: number;
+  scoredRunners?: string[];
   outsRecorded: number;
   basesAfter: BasesState;
 }
@@ -185,6 +186,7 @@ export async function recordPlateAppearance({
   hitType,
   rbi,
   runsScored,
+  scoredRunners,
   outsRecorded,
   basesAfter,
 }: RecordPlateAppearanceInput): Promise<{ inningChanged: boolean; newHalfInningLabel: string }> {
@@ -200,6 +202,13 @@ export async function recordPlateAppearance({
   const cleanRbi = Math.max(0, Math.min(4, Math.trunc(rbi)));
   const cleanRuns = Math.max(0, Math.min(4, Math.trunc(runsScored)));
   const cleanOuts = Math.max(0, Math.min(3, Math.trunc(outsRecorded)));
+  const cleanScoredRunners =
+    cleanRuns > 0 && Array.isArray(scoredRunners)
+      ? scoredRunners
+          .map((n) => (typeof n === 'string' ? n.trim().slice(0, 40) : ''))
+          .filter(Boolean)
+          .slice(0, 4)
+      : [];
 
   const prevState = extractStateSnapshot(game);
   const { nextState, inningChanged, newHalfInningLabel } = computeNextGameState(
@@ -224,6 +233,7 @@ export async function recordPlateAppearance({
     ...(hitType ? { hitType } : {}),
     rbi: cleanRbi,
     runsScored: cleanRuns,
+    ...(cleanScoredRunners.length > 0 ? { scoredRunners: cleanScoredRunners } : {}),
     outsRecorded: cleanOuts,
     basesAfter: {
       first: Boolean(basesAfter.first),

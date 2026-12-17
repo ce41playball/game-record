@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Check,
   CheckCircle2,
   ChevronDown,
   Pencil,
@@ -67,7 +68,25 @@ function compareRosterByJersey(a: RosterPlayerDoc, b: RosterPlayerDoc): number {
 }
 
 type BaseKey = keyof BasesState;
+type ScoringCandidateKey = 'third' | 'second' | 'first' | 'batter';
 type RunnerOverrides = Partial<Record<BaseKey, string>>;
+
+function suggestScoredRunnerKeys(
+  nextRuns: number,
+  result: BattingResultCode | null,
+  bases: BasesState
+): ScoringCandidateKey[] {
+  if (nextRuns <= 0) return [];
+  const available: ScoringCandidateKey[] = [];
+  if (bases.third) available.push('third');
+  if (bases.second) available.push('second');
+  if (bases.first) available.push('first');
+  available.push('batter');
+  if (result === 'HR') {
+    return available.slice(0, nextRuns);
+  }
+  return available.slice(0, nextRuns);
+}
 
 interface StoredRunnerOverrides {
   inning: number;
@@ -84,6 +103,7 @@ interface StoredPlayDraft {
   hitType: HitType | null;
   rbi: number;
   runsScored: number;
+  scoredRunnerKeys?: ScoringCandidateKey[];
   outsRecorded: number;
   basesAfter: BasesState;
   previewRunnerOverrides: RunnerOverrides;
@@ -157,6 +177,7 @@ function loadPlayDraft(
       hitType: parsed.hitType ?? null,
       rbi: typeof parsed.rbi === 'number' ? parsed.rbi : 0,
       runsScored: typeof parsed.runsScored === 'number' ? parsed.runsScored : 0,
+      scoredRunnerKeys: Array.isArray(parsed.scoredRunnerKeys) ? parsed.scoredRunnerKeys : [],
       outsRecorded: typeof parsed.outsRecorded === 'number' ? parsed.outsRecorded : 0,
       basesAfter: parsed.basesAfter ?? { first: false, second: false, third: false },
       previewRunnerOverrides: parsed.previewRunnerOverrides ?? {},
@@ -207,6 +228,9 @@ export function LiveScorekeeper({
   );
   const [rbi, setRbi] = useState<number>(() => initialDraft?.rbi ?? 0);
   const [runsScored, setRunsScored] = useState<number>(() => initialDraft?.runsScored ?? 0);
+  const [scoredRunnerKeys, setScoredRunnerKeys] = useState<ScoringCandidateKey[]>(
+    () => initialDraft?.scoredRunnerKeys ?? []
+  );
   const [outsRecorded, setOutsRecorded] = useState<number>(() => initialDraft?.outsRecorded ?? 0);
   const [basesAfter, setBasesAfter] = useState<BasesState>(() =>
     initialDraft
@@ -295,6 +319,7 @@ export function LiveScorekeeper({
     if (isSubmittingPlayRef.current) {
       setRbi(0);
       setRunsScored(0);
+      setScoredRunnerKeys([]);
       setOutsRecorded(0);
       setBasesAfter({ ...game.bases });
       return;
@@ -304,11 +329,15 @@ export function LiveScorekeeper({
       const suggested = suggestPlayOutcome(selectedResult, game.bases, game.outs);
       setRbi(suggested.rbi);
       setRunsScored(suggested.runsScored);
+      setScoredRunnerKeys(
+        suggestScoredRunnerKeys(suggested.runsScored, selectedResult, game.bases)
+      );
       setOutsRecorded(suggested.outsRecorded);
       setBasesAfter(suggested.basesAfter);
     } else {
       setRbi(0);
       setRunsScored(0);
+      setScoredRunnerKeys([]);
       setOutsRecorded(0);
       setBasesAfter({ ...game.bases });
     }
@@ -336,6 +365,7 @@ export function LiveScorekeeper({
       hitType,
       rbi,
       runsScored,
+      scoredRunnerKeys,
       outsRecorded,
       basesAfter,
       previewRunnerOverrides,
@@ -350,6 +380,7 @@ export function LiveScorekeeper({
     hitType,
     rbi,
     runsScored,
+    scoredRunnerKeys,
     outsRecorded,
     basesAfter,
     previewRunnerOverrides,
@@ -372,6 +403,7 @@ export function LiveScorekeeper({
       }
       setRbi(0);
       setRunsScored(0);
+      setScoredRunnerKeys([]);
       setOutsRecorded(0);
       setBasesAfter({ ...game.bases });
       return;
@@ -396,6 +428,7 @@ export function LiveScorekeeper({
     const suggested = suggestPlayOutcome(code, game.bases, game.outs);
     setRbi(suggested.rbi);
     setRunsScored(suggested.runsScored);
+    setScoredRunnerKeys(suggestScoredRunnerKeys(suggested.runsScored, code, game.bases));
     setOutsRecorded(suggested.outsRecorded);
     setBasesAfter(suggested.basesAfter);
   }
@@ -437,6 +470,15 @@ export function LiveScorekeeper({
         : {}),
     };
 
+    const confirmedScoredRunners =
+      runsScored > 0
+        ? scoredRunnerOptions
+            .filter((opt) => scoredRunnerKeys.includes(opt.key))
+            .map((opt) => opt.name.trim().slice(0, 40))
+            .filter(Boolean)
+            .slice(0, 4)
+        : [];
+
     isSubmittingPlayRef.current = true;
     setSubmitting(true);
     try {
@@ -448,6 +490,7 @@ export function LiveScorekeeper({
         hitType,
         rbi,
         runsScored,
+        scoredRunners: confirmedScoredRunners,
         outsRecorded,
         basesAfter: confirmedBasesAfter,
       });
@@ -475,6 +518,7 @@ export function LiveScorekeeper({
       setHitType(null);
       setRbi(0);
       setRunsScored(0);
+      setScoredRunnerKeys([]);
       setOutsRecorded(0);
       setBasesAfter(nextBases);
     } finally {
@@ -686,6 +730,51 @@ export function LiveScorekeeper({
     third: basesAfter.third ? (previewRunnerOverrides.third ?? rawPreviewBaseRunners.third) : null,
   };
 
+  const scoredRunnerOptions: { key: ScoringCandidateKey; tag: string; name: string }[] = [];
+  if (game.bases.third) {
+    scoredRunnerOptions.push({
+      key: 'third',
+      tag: '三壘',
+      name: (baseRunnerOverrides.third ?? inferredBaseRunners.third) || '三壘跑者',
+    });
+  }
+  if (game.bases.second) {
+    scoredRunnerOptions.push({
+      key: 'second',
+      tag: '二壘',
+      name: (baseRunnerOverrides.second ?? inferredBaseRunners.second) || '二壘跑者',
+    });
+  }
+  if (game.bases.first) {
+    scoredRunnerOptions.push({
+      key: 'first',
+      tag: '一壘',
+      name: (baseRunnerOverrides.first ?? inferredBaseRunners.first) || '一壘跑者',
+    });
+  }
+  scoredRunnerOptions.push({
+    key: 'batter',
+    tag: '打者',
+    name: activeBatter.name,
+  });
+
+  const confirmedScoredCount = scoredRunnerOptions.filter((opt) =>
+    scoredRunnerKeys.includes(opt.key)
+  ).length;
+
+  function handleToggleScoredRunner(key: ScoringCandidateKey) {
+    if (isCompleted) return;
+    setScoredRunnerKeys((prev) => {
+      if (prev.includes(key)) {
+        return prev.filter((item) => item !== key);
+      }
+      if (runsScored === 1) {
+        return [key];
+      }
+      return [...prev, key];
+    });
+  }
+
   const canConfirmRunnerChange =
     (isPinchRunner && Boolean(draftRunnerName.trim())) ||
     (isChangeRunner &&
@@ -817,15 +906,19 @@ export function LiveScorekeeper({
         disabled={isCompleted}
         onClick={() => openRunnerEditor(key)}
         title={`點擊變更${label}跑者姓名`}
-        className={`inline-flex items-center justify-center gap-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+        className={`flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
           runnerName
             ? 'bg-amber-50 border-amber-300 text-slate-800 hover:border-amber-500'
             : 'bg-white border-dashed border-slate-300 text-slate-500 hover:border-slate-500'
         } ${isCompleted ? 'cursor-default' : 'cursor-pointer'} ${extraClass}`}
       >
-        <span className="font-bold text-amber-900 shrink-0">{label}</span>
-        <span className="truncate">{runnerName || '設定跑者'}</span>
-        {!isCompleted && <Pencil className="w-2.5 h-2.5 opacity-60 shrink-0" />}
+        <span className="inline-flex items-center gap-1 font-bold text-amber-900 leading-tight shrink-0">
+          <span>{label}</span>
+          {!isCompleted && <Pencil className="w-2.5 h-2.5 opacity-60 shrink-0" />}
+        </span>
+        <span className="w-full truncate text-center leading-tight">
+          {runnerName || '設定跑者'}
+        </span>
       </button>
     );
   }
@@ -1417,7 +1510,12 @@ export function LiveScorekeeper({
                         key={val}
                         type="button"
                         disabled={isCompleted}
-                        onClick={() => setRunsScored(val)}
+                        onClick={() => {
+                          setRunsScored(val);
+                          setScoredRunnerKeys(
+                            suggestScoredRunnerKeys(val, selectedResult, game.bases)
+                          );
+                        }}
                         className={`min-h-[36px] rounded-lg border font-mono-tabular text-sm font-bold transition-all cursor-pointer active:scale-95 disabled:opacity-50 ${
                           runsScored === val
                             ? 'bg-yellow-300 border-yellow-600 text-slate-950'
@@ -1473,17 +1571,15 @@ export function LiveScorekeeper({
                   <button
                     type="button"
                     disabled={isCompleted}
+                    title="恢復為原本壘包狀況，重新記錄壘包"
                     onClick={() => {
-                      setBasesAfter({ first: false, second: false, third: false });
+                      setBasesAfter({ ...game.bases });
                       setPreviewRunnerOverrides({});
-                      if (!selectedResult) {
-                        setBaseRunnerOverrides({});
-                        saveRunnerOverrides(game.id, game.inning, game.half, {});
-                      }
+                      onNotify('已恢復原本壘包狀況');
                     }}
-                    className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                   >
-                    清空壘包
+                    恢復原本壘包
                   </button>
                 </div>
 
@@ -1507,27 +1603,72 @@ export function LiveScorekeeper({
                       <span className="text-[11px] font-medium text-slate-500">
                         更換代跑者
                       </span>
-                      <div className="w-full max-w-[300px] space-y-1.5">
-                        {basesAfter.second && (
-                          <div className="flex justify-center">
-                            {renderRunnerSwitchButton(
-                              'second',
-                              '二壘',
-                              'w-[calc(50%-0.1875rem)]'
-                            )}
-                          </div>
-                        )}
-                        {(basesAfter.third || basesAfter.first) && (
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {basesAfter.third &&
-                              renderRunnerSwitchButton('third', '三壘', 'col-start-1 w-full')}
-                            {basesAfter.first &&
-                              renderRunnerSwitchButton('first', '一壘', 'col-start-2 w-full')}
-                          </div>
-                        )}
+                      <div className="w-full flex items-center justify-center gap-1.5">
+                        {basesAfter.first &&
+                          renderRunnerSwitchButton('first', '一壘', 'flex-1 max-w-[140px]')}
+                        {basesAfter.second &&
+                          renderRunnerSwitchButton('second', '二壘', 'flex-1 max-w-[140px]')}
+                        {basesAfter.third &&
+                          renderRunnerSwitchButton('third', '三壘', 'flex-1 max-w-[140px]')}
                       </div>
                     </div>
                   )}
+
+                {runsScored > 0 && (
+                  <div className="pt-3 border-t border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-amber-900">
+                        回本壘得分球員確認
+                      </span>
+                      <span
+                        className={`font-mono-tabular text-[11px] font-bold ${
+                          confirmedScoredCount === runsScored
+                            ? 'text-emerald-700'
+                            : 'text-amber-700'
+                        }`}
+                      >
+                        已選 {confirmedScoredCount} / {runsScored} 位
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {scoredRunnerOptions.map((opt) => {
+                        const checked = scoredRunnerKeys.includes(opt.key);
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            disabled={isCompleted}
+                            onClick={() => handleToggleScoredRunner(opt.key)}
+                            aria-pressed={checked}
+                            className={`min-h-[40px] px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 min-w-0 transition-colors cursor-pointer disabled:opacity-50 ${
+                              checked
+                                ? 'bg-yellow-200 border-yellow-600 text-slate-950 font-bold'
+                                : 'bg-white border-slate-300 text-slate-700 hover:border-yellow-500 font-medium'
+                            }`}
+                          >
+                            <span
+                              className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                                checked
+                                  ? 'bg-amber-800 border-amber-800 text-white'
+                                  : 'bg-white border-slate-400'
+                              }`}
+                            >
+                              {checked && <Check className="w-3 h-3" strokeWidth={3} />}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold shrink-0 ${
+                                checked ? 'text-amber-950' : 'text-slate-500'
+                              }`}
+                            >
+                              {opt.tag}
+                            </span>
+                            <span className="truncate">{opt.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Live Current Outs Display & Quick Adjustment for On-Field Situations */}
                 <div className="pt-3 border-t border-slate-200 space-y-2">

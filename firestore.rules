@@ -106,7 +106,7 @@ service cloud.firestore {
           'ownerId', 'gameId', 'seq', 'inning', 'half', 'teamSide',
           'battingOrder', 'batterName', 'batterNumber', 'result',
           'hitDirection', 'hitType',
-          'rbi', 'runsScored', 'outsRecorded', 'basesAfter',
+          'rbi', 'runsScored', 'scoredRunners', 'outsRecorded', 'basesAfter',
           'inningChanged', 'prevState', 'createdAt'
         ])
         && isValidId(data.ownerId)
@@ -125,6 +125,15 @@ service cloud.firestore {
         && (!('hitType' in data) || data.hitType in ['滾地', '平飛', '高飛'])
         && data.rbi is int && data.rbi >= 0 && data.rbi <= 4
         && data.runsScored is int && data.runsScored >= 0 && data.runsScored <= 4
+        && (!('scoredRunners' in data) || (
+          data.scoredRunners is list
+          && data.scoredRunners.size() <= 4
+          && (data.scoredRunners.size() == 0 || (
+            data.scoredRunners[0] is string
+            && data.scoredRunners[0].size() >= 1
+            && data.scoredRunners[0].size() <= 40
+          ))
+        ))
         && data.outsRecorded is int && data.outsRecorded >= 0 && data.outsRecorded <= 3
         && isValidBases(data.basesAfter)
         && data.inningChanged is bool

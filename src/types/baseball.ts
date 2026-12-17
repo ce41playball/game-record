@@ -89,6 +89,7 @@ export interface PlateAppearanceDoc {
   hitType?: HitType;
   rbi: number;
   runsScored: number;
+  scoredRunners?: string[];
   outsRecorded: number;
   basesAfter: BasesState;
   inningChanged: boolean;

@@ -194,6 +194,10 @@
           "type": "integer",
           "description": "Runs scored during this plate appearance (0 to 4)."
         },
+        "scoredRunners": {
+          "type": "array",
+          "description": "Optional list of player names confirmed to have scored on this plate appearance (up to 4)."
+        },
         "outsRecorded": {
           "type": "integer",
           "description": "Outs recorded on this play (0 to 3)."
